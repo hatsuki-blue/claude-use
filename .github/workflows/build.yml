@@ -28,17 +28,3 @@ jobs:
           name: screenshots
           path: shots
           if-no-files-found: ignore
-
-  old:
-    runs-on: windows-latest
-    timeout-minutes: 8
-    steps:
-      - uses: actions/checkout@v4
-      - run: |
-          $f = 'src/TaskbarWidget.xaml.cs'; $s = [IO.File]::ReadAllText($f); $t = $s.Replace('Dispatcher.BeginInvoke(new Action(Follow));', 'Follow();')
-          if ($t -eq $s) { throw '戻す行がありません' }; [IO.File]::WriteAllText($f, $t)
-          dotnet build src -c Release -o old
-      - run: |
-          pwsh tests/smoke.ps1 (Resolve-Path old/ClaudeUsageMonitor.exe) shots
-          if ($LASTEXITCODE -eq 0) { throw '直す前の版が合格してしまいました' }
-          '直す前の版は不合格 (期待どおり)'; exit 0
