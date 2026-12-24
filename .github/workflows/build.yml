@@ -28,3 +28,15 @@ jobs:
           name: screenshots
           path: shots
           if-no-files-found: ignore
+
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - run: dotnet build src -c Release -o dist
+      - run: |
+          $f = 'src/TaskbarWidget.xaml.cs'; $s = [IO.File]::ReadAllText($f); $t = $s.Replace('Dispatcher.BeginInvoke(new Action(Follow));', 'Follow();')
+          if ($t -eq $s) { throw '戻す行がありません' }; [IO.File]::WriteAllText($f, $t)
+          dotnet build src -c Release -o old
+      - run: pwsh tests/probe.ps1 (Resolve-Path old/ClaudeUsageMonitor.exe) (Resolve-Path dist/ClaudeUsageMonitor.exe)
