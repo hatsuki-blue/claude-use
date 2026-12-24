@@ -98,15 +98,15 @@ namespace ClaudeUsageMonitor
         public void Render(UsageSnapshot? usage, bool stale)
         {
             var now = DateTime.UtcNow;
-            var ratio = UsageFormat.Ratio(usage?.FiveHour, now);
-            var brush = Palette.ForRatio(ratio);
+            var fiveHour = UsageFormat.Ratio(usage?.FiveHour, now);
+            var sevenDay = UsageFormat.Ratio(usage?.SevenDay, now);
 
             FiveHourText.Text = "5h " + UsageFormat.Percent(usage?.FiveHour, now);
             SevenDayText.Text = "7日間 " + UsageFormat.Percent(usage?.SevenDay, now);
-            Bar.Value = ratio;
-            Bar.Foreground = brush;
-            RingArc.Stroke = brush;
-            RingArc.Data = Arc(11, 11, 9.75, ratio);
+            Bar.Value = fiveHour;
+            Bar.Foreground = Palette.ForRatio(fiveHour);
+            RingArc.Stroke = Palette.ForRatio(sevenDay);
+            RingArc.Data = Arc(11, 11, 9.75, sevenDay);
             Dot.Fill = stale ? Brushes.Gray : (Brush)FindResource("AccentBrush");
             ToolTip = $"5時間: {UsageFormat.Remaining(usage?.FiveHour, now)}\n7日間: {UsageFormat.Remaining(usage?.SevenDay, now)}"
                       + (stale ? "\n(最新の値を取得できていません)" : "");
