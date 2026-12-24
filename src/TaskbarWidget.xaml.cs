@@ -16,6 +16,12 @@ namespace ClaudeUsageMonitor
     {
         private const double DragThreshold = 5;
 
+        /// <summary>
+        /// 押してからこの時間 (ミリ秒) がたつまでは動かさない。
+        /// マウスを動かしながら素早くクリックしたときに、ドラッグとみなして位置がずれないようにするため。
+        /// </summary>
+        private const int DragDelay = 300;
+
         private readonly AppSettings _settings;
         private readonly DispatcherTimer _follow;
         private readonly Native.WinEventProc _onForeground;
@@ -26,6 +32,7 @@ namespace ClaudeUsageMonitor
 
         private bool _pressed;
         private bool _dragging;
+        private int _pressedAt;
         private double _dragStartX;
         private double _dragStartOffset;
 
@@ -181,6 +188,7 @@ namespace ClaudeUsageMonitor
         {
             _pressed = true;
             _dragging = false;
+            _pressedAt = e.Timestamp;
             _dragStartX = ScreenX(e);
             _dragStartOffset = _settings.WidgetOffset;
             CaptureMouse();
@@ -194,7 +202,7 @@ namespace ClaudeUsageMonitor
             var bar = Taskbar.Find();
             if (bar == null) return;
             var moved = (ScreenX(e) - _dragStartX) / bar.Scale;
-            if (!_dragging && Math.Abs(moved) < DragThreshold) return;
+            if (!_dragging && (e.Timestamp - _pressedAt < DragDelay || Math.Abs(moved) < DragThreshold)) return;
             _dragging = true;
             var max = (bar.Tray.Left - bar.Bounds.Left) / bar.Scale - 116;
             _settings.WidgetOffset = Math.Max(0, Math.Min(Math.Max(0, max), _dragStartOffset - moved));
