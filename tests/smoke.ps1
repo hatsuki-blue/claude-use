@@ -15,6 +15,8 @@ Add-Type -Namespace Smoke -Name Win -MemberDefinition @'
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
 [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out Rect rect);
 [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
+[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+[DllImport("user32.dll")] public static extern void mouse_event(uint flags, int dx, int dy, uint data, UIntPtr extra);
 '@
 
 $work = Join-Path ([IO.Path]::GetTempPath()) 'claude usage smoke'   # 空白入りのパスでも動くことを兼ねて確認
@@ -67,6 +69,28 @@ function Get-Rect([IntPtr]$hwnd, [string]$name) {
     $r
 }
 
+# 詳細画面が、タスクバーに重ならず、表示の真上にあること
+function Assert-PopupAbove($widget) {
+    $popup = Get-Rect (Find-Window 'Claude 利用制限モニター') 'ポップアップ'
+    if ($popup.Bottom -gt $widget.Top -or $popup.Left -lt 0 -or $popup.Top -lt 0) { throw 'ポップアップの位置が違います' }
+    $offset = ($popup.Left + $popup.Right - $widget.Left - $widget.Right) / 2
+    if ([Math]::Abs($offset) -gt 1) { throw "ポップアップの中心が $offset px ずれています" }
+}
+
+# マウスの左ボタンを押し、動かして、離す。動かさなければクリックになる
+function Invoke-Drag([int]$fromX, [int]$toX, [int]$y) {
+    [void][Smoke.Win]::SetCursorPos($fromX, $y)
+    Start-Sleep -Milliseconds 300
+    [Smoke.Win]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 300
+    foreach ($i in 1..10) {
+        [void][Smoke.Win]::SetCursorPos($fromX + ($toX - $fromX) * $i / 10, $y)
+        Start-Sleep -Milliseconds 30
+    }
+    [Smoke.Win]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep 1
+}
+
 function Find-Control($window, [string]$name) {
     $condition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $name)
     $found = $window.FindFirst([Windows.Automation.TreeScope]::Descendants, $condition)
@@ -93,7 +117,7 @@ $env:PATH = "$work;$env:PATH"
 try {
     Write-Host '== 起動すると使用量を取得して保存する'
     Set-Response 37
-    $first = Start-Process $Exe -PassThru
+    Start-Process $Exe
     Wait-Until { Test-Path $settings } 30 '使用量が保存されませんでした'
     $firstFetch = Get-Date
     Start-Sleep 2
@@ -110,13 +134,26 @@ try {
     if ($widget.Top -ne $barRect.Top -or $widget.Bottom -ne $barRect.Bottom -or
         $widget.Right -gt $trayRect.Left -or $trayRect.Left - $widget.Right -gt 20) { throw 'ウィジェットの位置が違います' }
 
-    Write-Host '== 詳細画面がタスクバーに重ならずに開く'
-    $window = Open-Popup
+    Write-Host '== クリックすると、詳細画面が表示の真上に開く'
+    $x = ($widget.Left + $widget.Right) / 2
+    $y = ($widget.Top + $widget.Bottom) / 2
+    Invoke-Drag $x $x $y
     Save-Screen 'popup'
-    $popup = Get-Rect (Find-Window 'Claude 利用制限モニター') 'ポップアップ'
-    if ($popup.Bottom -gt $barRect.Top -or $popup.Left -lt 0 -or $popup.Top -lt 0) { throw 'ポップアップの位置が違います' }
+    Assert-PopupAbove $widget
+
+    Write-Host '== ドラッグすると、詳細画面も一緒に動く'
+    Invoke-Drag $x ($x - 200) $y
+    Save-Screen 'dragged'
+    $moved = Get-Rect (Find-Window 'Claude 使用量') 'ウィジェット'
+    if ([Math]::Abs($widget.Left - $moved.Left - 200) -gt 3) { throw 'ドラッグした分だけ動いていません' }
+    Assert-PopupAbove $moved
+
+    Write-Host '== もう一度クリックすると閉じる'
+    Invoke-Drag ($x - 200) ($x - 200) $y
+    if ([Smoke.Win]::IsWindowVisible((Find-Window 'Claude 利用制限モニター'))) { throw '詳細画面が閉じません' }
 
     Write-Host '== 自動起動をオンにできる'
+    $window = Open-Popup
     Switch-AutoStart $window
     $command = Get-AutoStart
     Write-Host "登録された内容: $command"
@@ -143,6 +180,7 @@ try {
     Wait-Until { (Get-App) -and [Smoke.Win]::IsWindowVisible((Find-Window 'Claude 使用量')) } 20 '自動起動のコマンドで起動しませんでした'
     Wait-Until { (Get-RequestCount) -ge 3 } 20 '起動後に使用量を取得していません'
     if ((Get-Saved).IntervalMinutes -ne 1) { throw '設定が引き継がれていません' }
+    if ((Get-Rect (Find-Window 'Claude 使用量') 'ウィジェット').Left -ne $moved.Left) { throw 'ドラッグした位置が引き継がれていません' }
 
     Write-Host '== 自動起動をオフに戻せる'
     Switch-AutoStart (Open-Popup)

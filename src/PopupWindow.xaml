@@ -83,7 +83,7 @@
             <!-- 設定 -->
             <Border x:Name="SettingsPanel" Style="{StaticResource Card}" Visibility="Collapsed">
                 <StackPanel>
-                    <CheckBox x:Name="AutoStartBox" Foreground="{StaticResource TextBrush}" Content="Windows の起動時に自動で開始する"
+                    <CheckBox x:Name="AutoStartBox" Style="{StaticResource Switch}" Content="Windows の起動時に自動で開始する"
                               Checked="OnAutoStartChanged" Unchecked="OnAutoStartChanged" />
                     <DockPanel Margin="0,10,0,0">
                         <ListBox x:Name="IntervalBox" DockPanel.Dock="Right" Style="{StaticResource Segments}"
