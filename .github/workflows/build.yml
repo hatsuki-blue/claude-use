@@ -1,0 +1,30 @@
+name: build
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      # 実物の Claude Code に要求の形式が通じるかも確かめる (ログインはしない)
+      - run: npm install --global @anthropic-ai/claude-code
+      - run: dotnet test tests -c Release --logger "console;verbosity=normal"
+      - run: dotnet build src -c Release -o dist
+      - run: pwsh tests/smoke.ps1 (Resolve-Path dist/ClaudeUsageMonitor.exe) shots
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ClaudeUsageMonitor
+          path: dist/ClaudeUsageMonitor.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: shots
+          if-no-files-found: ignore

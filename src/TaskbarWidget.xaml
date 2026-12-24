@@ -1,0 +1,36 @@
+<Window x:Class="ClaudeUsageMonitor.TaskbarWidget"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Claude 使用量" Width="112" Height="48"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent" ResizeMode="NoResize"
+        ShowInTaskbar="False" ShowActivated="False" Topmost="True" WindowStartupLocation="Manual"
+        Left="-10000" Top="-10000" UseLayoutRounding="True">
+    <Window.Resources>
+        <ResourceDictionary Source="Theme.xaml" />
+    </Window.Resources>
+    <!-- 完全に透明な部分はクリックできないため、ほぼ透明の色を敷く -->
+    <Border x:Name="Frame" CornerRadius="4" Background="#01000000" Margin="0,3" Padding="6,0"
+            TextElement.FontFamily="{StaticResource UiFont}">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <Grid Width="22" Height="22" VerticalAlignment="Center">
+                <Ellipse x:Name="RingTrack" StrokeThickness="2.5" />
+                <Path x:Name="RingArc" StrokeThickness="2.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                <Ellipse x:Name="Dot" Width="6" Height="6" Fill="{StaticResource AccentBrush}" />
+            </Grid>
+            <StackPanel Grid.Column="1" Margin="7,0,0,0" VerticalAlignment="Center">
+                <TextBlock x:Name="FiveHourText" FontSize="12" FontWeight="SemiBold" LineHeight="15"
+                           LineStackingStrategy="BlockLineHeight" />
+                <TextBlock x:Name="SevenDayText" FontSize="10" LineHeight="13" LineStackingStrategy="BlockLineHeight" />
+            </StackPanel>
+            <ProgressBar x:Name="Bar" Grid.Row="1" Grid.ColumnSpan="2" Style="{StaticResource Meter}" Height="2" Margin="0,0,0,2" />
+        </Grid>
+    </Border>
+</Window>
