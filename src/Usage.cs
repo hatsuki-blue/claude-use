@@ -22,26 +22,11 @@ namespace ClaudeUsageMonitor
         public UsageWindow? FiveHour { get; set; }
         public UsageWindow? SevenDay { get; set; }
 
-        /// <summary>UTC。</summary>
+        /// <summary>サーバーから取得できた時刻 (UTC)。</summary>
         public DateTime FetchedAt { get; set; }
 
         /// <summary>応答に limits (全枠の一覧) が含まれていたか。</summary>
         public bool HasLimitList { get; set; }
-
-        /// <summary>
-        /// 前回の値の使い回しか。Claude Code は通信に失敗すると、最大 1 時間前の値を断りなく返す。
-        /// そのときだけ limits が抜けるので、値が前回と同じことと合わせて見分ける。
-        /// </summary>
-        public bool IsReplayOf(UsageSnapshot? last) =>
-            !HasLimitList && last is { HasLimitList: true } && Same(FiveHour, last.FiveHour) && Same(SevenDay, last.SevenDay);
-
-        private static bool Same(UsageWindow? a, UsageWindow? b)
-        {
-            if (a == null || b == null) return a == b;
-            // 保存した値は 1 秒未満の桁が落ちているので、時刻は幅を持たせて比べる
-            return a.Percent == b.Percent && a.ResetsAt.HasValue == b.ResetsAt.HasValue
-                   && (a.ResetsAt - b.ResetsAt)?.Duration() is not { TotalSeconds: >= 1 };
-        }
 
         public bool AnyExpired(DateTime utcNow) =>
             FiveHour?.IsExpired(utcNow) == true || SevenDay?.IsExpired(utcNow) == true;
@@ -66,7 +51,7 @@ namespace ClaudeUsageMonitor
 
     public sealed class FetchResult
     {
-        private const string Retrying = "最新の使用量を一時的に取得できません。自動で再試行します。";
+        private const string Retrying = "今は最新の値を取得できません。通信できないか、サーバーの回数制限中です。自動で取り直します。";
 
         public FetchStatus Status { get; private set; }
         public UsageSnapshot? Snapshot { get; private set; }
@@ -76,8 +61,27 @@ namespace ClaudeUsageMonitor
         public static FetchResult Error(FetchStatus status, string message) => new() { Status = status, Message = message };
         public static FetchResult Temporary() => Error(FetchStatus.Unavailable, Retrying);
 
-        /// <summary>前回の値の使い回しなら、取得できなかったものとして扱う。</summary>
-        public FetchResult RejectReplay(UsageSnapshot? last) => Snapshot?.IsReplayOf(last) == true ? Temporary() : this;
+        /// <summary>
+        /// 使い回しの値なら、取得できなかったものとして扱う。
+        /// Claude Code はサーバーから取得できないと、最大 1 時間前の値を断りなく返す。そのときは limits が抜けるので見分けられる。
+        /// 同じ PC の別の Claude Code が後から取得した値のこともあるため、値は受け取り、取得時刻だけ前回のままにする。
+        /// </summary>
+        public FetchResult RejectReplay(UsageSnapshot? last)
+        {
+            if (Snapshot is not { HasLimitList: false } answer || last is not { HasLimitList: true }) return this;
+            // 1 時間を超えても値が返るなら使い回しではない。サーバーが limits を返さなくなったとみなして受け入れる
+            if (answer.FetchedAt - last.FetchedAt > TimeSpan.FromHours(1)) return this;
+
+            var result = Temporary();
+            result.Snapshot = new UsageSnapshot
+            {
+                FiveHour = answer.FiveHour,
+                SevenDay = answer.SevenDay,
+                FetchedAt = last.FetchedAt,
+                HasLimitList = true,
+            };
+            return result;
+        }
     }
 
     /// <summary>Claude Code の stream-json 出力から get_usage の応答を取り出す。</summary>
@@ -145,25 +149,6 @@ namespace ClaudeUsageMonitor
             d != null && d.TryGetValue(key, out var v) ? v as string : null;
 
         private static string Detail(string? s) => string.IsNullOrWhiteSpace(s) ? "" : $" ({s})";
-    }
-
-    /// <summary>前回の問い合わせが終わってから、次に問い合わせるまでの間隔。</summary>
-    public static class RefreshSchedule
-    {
-        /// <summary>
-        /// Claude Code は前回の取得から 60 秒たつまで手元の値を返すので、これより短くしても新しい値にはならない。
-        /// </summary>
-        public static readonly TimeSpan Shortest = TimeSpan.FromMinutes(1);
-
-        private const double LongestRetryMinutes = 30;
-
-        /// <summary>
-        /// 失敗が続くあいだは 1 分から倍々に延ばす。
-        /// PC の起動直後などの一時的な切断からは早く復帰し、サーバーの回数制限には負荷をかけないため。
-        /// </summary>
-        public static TimeSpan Next(int intervalMinutes, int failures) => TimeSpan.FromMinutes(failures == 0
-            ? Math.Max(Shortest.TotalMinutes, intervalMinutes)
-            : Math.Min(LongestRetryMinutes, Math.Pow(2, Math.Min(failures - 1, 5))));
     }
 
     /// <summary>画面に出す文字列。</summary>

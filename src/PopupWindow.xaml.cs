@@ -91,7 +91,8 @@ namespace ClaudeUsageMonitor
             Native.SetWindowPos(hwnd, IntPtr.Zero, x, y, 0, 0, Native.SwpNoSize | Native.SwpNoZOrder | Native.SwpNoActivate);
         }
 
-        public void Render(UsageSnapshot? usage, FetchStatus status, string message, bool busy)
+        /// <param name="pace">今の更新間隔 (分)。サーバーに断られたあとは、選ばれた間隔より長いことがある。</param>
+        public void Render(UsageSnapshot? usage, FetchStatus status, string message, bool busy, int pace)
         {
             var now = DateTime.UtcNow;
             _status = status;
@@ -111,6 +112,9 @@ namespace ClaudeUsageMonitor
                 _ => null,
             };
             NoticeButton.Visibility = NoticeButton.Content == null ? Visibility.Collapsed : Visibility.Visible;
+
+            PaceText.Text = $"回数制限を避けるため、今は約 {pace} 分ごとに更新しています";
+            PaceText.Visibility = pace > _settings.IntervalMinutes ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private static string UpdatedAt(DateTime local) =>
