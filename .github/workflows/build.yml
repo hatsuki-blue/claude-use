@@ -28,3 +28,10 @@ jobs:
           name: screenshots
           path: shots
           if-no-files-found: ignore
+
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - run: pwsh tests/probe.ps1
