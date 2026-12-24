@@ -47,6 +47,8 @@ namespace ClaudeUsageMonitor
         {
             AutoStartBox.IsChecked = AutoStart.Enabled;
             RenderSettings();
+            // 前回と違う場所に一瞬出ないよう、見せる前にも合わせておく
+            Reposition();
             Show();
             Reposition();
             Activate();
@@ -66,8 +68,8 @@ namespace ClaudeUsageMonitor
             base.OnPreviewKeyDown(e);
         }
 
-        /// <summary>タスクバーの通知領域側の角に寄せる。</summary>
-        private void Reposition()
+        /// <summary>タスクバーの表示の真上に合わせる。表示を出していないときは、通知領域側の角に寄せる。</summary>
+        public void Reposition()
         {
             var hwnd = new WindowInteropHelper(this).Handle;
             if (hwnd == IntPtr.Zero) return;
@@ -80,7 +82,11 @@ namespace ClaudeUsageMonitor
 
             var barOnTop = bar != null && bar.IsHorizontal && bar.Bounds.Top <= monitor.Monitor.Top;
             var barOnLeft = bar != null && !bar.IsHorizontal && bar.Bounds.Left <= monitor.Monitor.Left;
-            var x = barOnLeft ? monitor.Work.Left + margin : monitor.Work.Right - width - margin;
+            var right = monitor.Work.Right - width - margin;
+            var x = barOnLeft ? monitor.Work.Left + margin
+                : _app.WidgetBounds is Native.Rect widget ? (widget.Left + widget.Right - width) / 2
+                : right;
+            x = Math.Max(monitor.Work.Left + margin, Math.Min(right, x));
             var y = barOnTop ? monitor.Work.Top + margin : Math.Max(monitor.Work.Top, monitor.Work.Bottom - height - margin);
             Native.SetWindowPos(hwnd, IntPtr.Zero, x, y, 0, 0, Native.SwpNoSize | Native.SwpNoZOrder | Native.SwpNoActivate);
         }

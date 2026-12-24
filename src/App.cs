@@ -55,6 +55,7 @@ namespace ClaudeUsageMonitor
             _popup = new PopupWindow(this, _settings);
             _widget = new TaskbarWidget(_settings);
             _widget.Clicked += TogglePopup;
+            _widget.Dragged += _popup.Reposition;
 
             _menu = new Forms.ContextMenuStrip();
             _menu.Items.Add("開く", null, (_, _) => OpenPopup());
@@ -92,6 +93,9 @@ namespace ClaudeUsageMonitor
             if (elapsed >= wait || elapsed < TimeSpan.Zero) Refresh();
             else Render();
         }
+
+        /// <summary>タスクバーの表示の範囲 (物理ピクセル)。出していなければ null。</summary>
+        internal Native.Rect? WidgetBounds => _widget.ScreenBounds;
 
         public void RefreshNow() => Refresh();
 

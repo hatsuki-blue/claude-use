@@ -30,6 +30,7 @@ namespace ClaudeUsageMonitor
         private double _dragStartOffset;
 
         public event Action? Clicked;
+        public event Action? Dragged;
         public event Action? MenuRequested;
 
         public TaskbarWidget(AppSettings settings)
@@ -49,6 +50,9 @@ namespace ClaudeUsageMonitor
             // クリックしても作業中のウィンドウからフォーカスを奪わない。Alt+Tab にも出さない
             Native.AddExStyle(_hwnd, Native.WsExNoActivate | Native.WsExToolWindow);
         }
+
+        /// <summary>画面上の範囲 (物理ピクセル)。出していなければ null。</summary>
+        internal Native.Rect? ScreenBounds => IsVisible && Native.GetWindowRect(_hwnd, out var bounds) ? bounds : null;
 
         public void SetEnabled(bool enabled)
         {
@@ -194,6 +198,7 @@ namespace ClaudeUsageMonitor
             var max = (bar.Tray.Left - bar.Bounds.Left) / bar.Scale - 116;
             _settings.WidgetOffset = Math.Max(0, Math.Min(Math.Max(0, max), _dragStartOffset - moved));
             Follow();
+            Dragged?.Invoke();
         }
 
         protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
