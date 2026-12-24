@@ -36,14 +36,20 @@ function Restart {
     $script:widget = [P.W]::FindWindow([NullString]::Value, 'Claude 使用量'); $script:popup = [P.W]::FindWindow([NullString]::Value, 'Claude 利用制限モニター')
     $r = [P.W+Rect]::new(); [void][P.W]::GetWindowRect($script:widget, [ref]$r); $script:x = [int](($r.Left + $r.Right) / 2); $script:y = [int](($r.Top + $r.Bottom) / 2)
 }
-function Quick([int]$dx) { "  素早いクリック ($dx px)"; Move-To $x $y; Ms 300; Down; foreach ($i in 1..3) { Move-To ($x + [int]($dx * $i / 3)) $y; Ms 10 }; Up; Ms 60; Trace '離して 60ms'; Ms 900; Trace '1 秒後' }
+function Quick([int]$dx, [switch]$Keep) {
+    "  素早いクリック ($dx px)$(if ($Keep) { '、離したあとも動き続ける' })"; Move-To $x $y; Ms 300; Down; foreach ($i in 1..3) { Move-To ($x + [int]($dx * $i / 3)) $y; Ms 10 }; Up
+    if ($Keep) { foreach ($i in 1..25) { Move-To ($x + $dx - 8 * $i) ($y - 10 * $i); Ms 5 } }
+    Ms 900; $script:popup = [P.W]::FindWindow([NullString]::Value, 'Claude 利用制限モニター'); Trace '1 秒後'
+}
 function Press([int]$hold, [int]$px, [int]$py, [string]$label) { "  $label ($hold ms 押す)"; Move-To $px $py; Ms 300; Down; Ms $hold; Trace '押している間'; Up; Ms 700; Trace '離したあと' }
 
 "== A. 動かさないクリック → 表示をもう一度押す"; Restart; Trace '最初'; Quick 0; Press 600 $x $y '表示を押す'
-"== B. 外で離すクリック → 表示をもう一度押す"; Restart; Quick (-60); Press 600 $x $y '表示を押す'; Press 600 $x $y 'もう一度押す'
+"== B. 外で離すクリック → 表示をもう一度押す"; Restart; Quick (-60); Press 600 $x $y '表示を押す'
 "== C. 外で離すクリック → 表示を短く押す"; Restart; Quick (-60); Press 80 $x $y '表示を押す'
 "== D. 中で離すクリック → 表示をもう一度押す"; Restart; Quick (-30); Press 600 $x $y '表示を押す'
 "== E. 外で離すクリック → 関係ない場所を押す"; Restart; Quick (-60); Press 80 300 300 '別の場所を押す'
-"== F. 動かさないクリック → 関係ない場所を押す"; Restart; Quick 0; Press 80 300 300 '別の場所を押す'
+"== F. 中で離し、動き続ける → 関係ない場所を押す"; Restart; foreach ($n in 1..3) { Quick (-30) -Keep; Press 80 300 300 '別の場所を押す' }
+"== G. 遠くで離し、動き続ける → 関係ない場所を押す"; Restart; foreach ($n in 1..3) { Quick (-200) -Keep; Press 80 300 300 '別の場所を押す' }
+"== H. 右クリックのメニューを開いて閉じる → クリック → 別の場所"; Restart; Move-To $x $y; Ms 300; [P.W]::mouse_event(8, 0, 0, 0, [UIntPtr]::Zero); Ms 60; [P.W]::mouse_event(16, 0, 0, 0, [UIntPtr]::Zero); Ms 700; Trace 'メニュー'; Press 80 300 300 '別の場所を押す'; Quick 0; Press 80 300 300 '別の場所を押す'
 Get-Process ClaudeUsageMonitor -ErrorAction SilentlyContinue | Stop-Process -Force
 exit 0
