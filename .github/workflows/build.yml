@@ -28,3 +28,14 @@ jobs:
           name: screenshots
           path: shots
           if-no-files-found: ignore
+
+  # 配布している exe が、ソースと同じ版で、実際に動くこと
+  download:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          $version = (Select-Xml -XPath //Version -Path src/ClaudeUsageMonitor.csproj).Node.InnerText
+          if ((Get-Item download/ClaudeUsageMonitor.exe).VersionInfo.FileVersion -ne "$version.0") { throw "配布用の exe が $version ではありません" }
+      - run: pwsh tests/smoke.ps1 (Resolve-Path download/ClaudeUsageMonitor.exe) shots
