@@ -11,10 +11,6 @@ namespace ClaudeUsageMonitor
     public sealed class App : Application
     {
         private const string InstanceName = "ClaudeUsageMonitor-6b1f3c52";
-        private static readonly TimeSpan MaxBackoff = TimeSpan.FromMinutes(30);
-
-        /// <summary>リセット直後など、早めの更新が続くときの最短間隔。</summary>
-        private static readonly TimeSpan MinInterval = TimeSpan.FromMinutes(1);
 
         private readonly AppSettings _settings = AppSettings.Load();
         private readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromSeconds(10) };
@@ -29,7 +25,7 @@ namespace ClaudeUsageMonitor
         private bool _busy;
         private bool _loggingIn;
         private int _failures;
-        private DateTime _lastAttempt = DateTime.MinValue;
+        private DateTime _lastFinished = DateTime.MinValue;
 
         [STAThread]
         public static void Main()
@@ -89,21 +85,16 @@ namespace ClaudeUsageMonitor
         private void OnTick()
         {
             var now = DateTime.UtcNow;
-            var elapsed = now - _lastAttempt;
-            var due = elapsed >= CurrentInterval() || elapsed < TimeSpan.Zero;
-            var resetPassed = _failures == 0 && _usage?.AnyExpired(now) == true && elapsed >= MinInterval;
-            if (due || resetPassed) Refresh();
+            var elapsed = now - _lastFinished;
+            var wait = RefreshSchedule.Next(_settings.IntervalMinutes, _failures);
+            // リセット時刻を過ぎたら、次の予定を待たずに取り直す
+            if (_failures == 0 && _usage?.AnyExpired(now) == true) wait = RefreshSchedule.Shortest;
+            if (elapsed >= wait || elapsed < TimeSpan.Zero) Refresh();
             else Render();
         }
 
-        /// <summary>失敗が続くあいだは間隔を倍々に延ばす (サーバー側の回数制限を悪化させないため)。</summary>
-        private TimeSpan CurrentInterval()
-        {
-            var baseInterval = TimeSpan.FromMinutes(Math.Max(1, _settings.IntervalMinutes));
-            if (_failures == 0) return baseInterval;
-            var backoff = TimeSpan.FromMinutes(baseInterval.TotalMinutes * Math.Pow(2, Math.Min(_failures - 1, 6)));
-            return backoff < MaxBackoff ? backoff : MaxBackoff;
-        }
+        /// <summary>タスクバーの表示の範囲 (物理ピクセル)。出していなければ null。</summary>
+        internal Native.Rect? WidgetBounds => _widget.ScreenBounds;
 
         public void RefreshNow() => Refresh();
 
@@ -113,12 +104,12 @@ namespace ClaudeUsageMonitor
         {
             if (_busy || _loggingIn) return;
             _busy = true;
-            _lastAttempt = DateTime.UtcNow;
             Render();
 
             var result = (await ClaudeCli.FetchAsync(_settings.ClaudePath)).RejectReplay(_usage);
 
             _busy = false;
+            _lastFinished = DateTime.UtcNow;
             _status = result.Status;
             _message = result.Message;
             if (result.Snapshot != null)

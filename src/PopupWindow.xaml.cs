@@ -12,7 +12,7 @@ namespace ClaudeUsageMonitor
     {
         private const string UsagePage = "https://claude.ai/settings/usage";
         private const string SetupPage = "https://code.claude.com/docs/ja/setup";
-        private static readonly int[] Intervals = { 3, 5, 10, 15, 30 };
+        private static readonly int[] Intervals = { 1, 3, 5, 10, 15, 30 };
 
         private readonly App _app;
         private readonly AppSettings _settings;
@@ -35,7 +35,7 @@ namespace ClaudeUsageMonitor
 
             Memo.Text = settings.WeeklyMemo;
             foreach (var m in Intervals) IntervalBox.Items.Add(m);
-            IntervalBox.SelectedIndex = Math.Max(0, Array.IndexOf(Intervals, settings.IntervalMinutes));
+            IntervalBox.SelectedIndex = Array.IndexOf(Intervals, settings.IntervalMinutes);
             _ready = true;
 
             SizeChanged += (_, _) => Reposition();
@@ -47,6 +47,8 @@ namespace ClaudeUsageMonitor
         {
             AutoStartBox.IsChecked = AutoStart.Enabled;
             RenderSettings();
+            // 前回と違う場所に一瞬出ないよう、見せる前にも合わせておく
+            Reposition();
             Show();
             Reposition();
             Activate();
@@ -66,7 +68,7 @@ namespace ClaudeUsageMonitor
             base.OnPreviewKeyDown(e);
         }
 
-        /// <summary>タスクバーの通知領域側の角に寄せる。</summary>
+        /// <summary>タスクバーの表示の真上に合わせる。表示を出していないときは、通知領域側の角に寄せる。</summary>
         private void Reposition()
         {
             var hwnd = new WindowInteropHelper(this).Handle;
@@ -80,7 +82,11 @@ namespace ClaudeUsageMonitor
 
             var barOnTop = bar != null && bar.IsHorizontal && bar.Bounds.Top <= monitor.Monitor.Top;
             var barOnLeft = bar != null && !bar.IsHorizontal && bar.Bounds.Left <= monitor.Monitor.Left;
-            var x = barOnLeft ? monitor.Work.Left + margin : monitor.Work.Right - width - margin;
+            var right = monitor.Work.Right - width - margin;
+            var x = barOnLeft ? monitor.Work.Left + margin
+                : _app.WidgetBounds is Native.Rect widget ? (widget.Left + widget.Right - width) / 2
+                : right;
+            x = Math.Max(monitor.Work.Left + margin, Math.Min(right, x));
             var y = barOnTop ? monitor.Work.Top + margin : Math.Max(monitor.Work.Top, monitor.Work.Bottom - height - margin);
             Native.SetWindowPos(hwnd, IntPtr.Zero, x, y, 0, 0, Native.SwpNoSize | Native.SwpNoZOrder | Native.SwpNoActivate);
         }
@@ -156,11 +162,13 @@ namespace ClaudeUsageMonitor
             RenderSettings();
         }
 
-        private void OnAutoStart(object sender, RoutedEventArgs e)
+        private void OnAutoStartChanged(object sender, RoutedEventArgs e)
         {
-            if (AutoStart.TrySet(AutoStartBox.IsChecked == true)) return;
-            AutoStartBox.IsChecked = AutoStart.Enabled;
-            AutoStartBox.Content = "自動起動を変更できませんでした (Windows に拒否されました)";
+            var wanted = AutoStartBox.IsChecked == true;
+            // 画面を開いたときに現在の状態を映すだけでも呼ばれる
+            if (wanted == AutoStart.Enabled || AutoStart.TrySet(wanted)) return;
+            AutoStartBox.IsChecked = !wanted;
+            AutoStartBox.Content = "Windows に自動起動の変更を拒否されました";
         }
 
         private void OnIntervalChanged(object sender, SelectionChangedEventArgs e)

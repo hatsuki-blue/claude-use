@@ -50,6 +50,9 @@ namespace ClaudeUsageMonitor
             Native.AddExStyle(_hwnd, Native.WsExNoActivate | Native.WsExToolWindow);
         }
 
+        /// <summary>画面上の範囲 (物理ピクセル)。出していなければ null。</summary>
+        internal Native.Rect? ScreenBounds => IsVisible && Native.GetWindowRect(_hwnd, out var bounds) ? bounds : null;
+
         public void SetEnabled(bool enabled)
         {
             _enabled = enabled;
@@ -183,7 +186,9 @@ namespace ClaudeUsageMonitor
             CaptureMouse();
         }
 
-        protected override void OnMouseMove(MouseEventArgs e)
+        protected override void OnMouseMove(MouseEventArgs e) => Drag(e);
+
+        private void Drag(MouseEventArgs e)
         {
             if (!_pressed) return;
             var bar = Taskbar.Find();
@@ -199,6 +204,8 @@ namespace ClaudeUsageMonitor
         protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
         {
             if (!_pressed) return;
+            // 離す直前の移動は通知されないことがあるので、離した位置も反映する
+            Drag(e);
             _pressed = false;
             ReleaseMouseCapture();
             if (_dragging) _settings.Save();
