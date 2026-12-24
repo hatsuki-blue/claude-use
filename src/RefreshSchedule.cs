@@ -18,6 +18,11 @@ namespace ClaudeUsageMonitor
 
         private static readonly TimeSpan RecoverAfter = TimeSpan.FromHours(3);
         private static readonly TimeSpan RecentSuccess = TimeSpan.FromMinutes(10);
+
+        /// <summary>
+        /// 失敗したあとに待つ時間の上限 (分)。解除までの時間は 12 分ほどまで報告されている。
+        /// それより長くしておけば、断られるたびに制限が延ばされる場合も抜け出せる。
+        /// </summary>
         private const int LongestRetryMinutes = 15;
 
         private int _step;
@@ -64,7 +69,7 @@ namespace ClaudeUsageMonitor
         }
 
         /// <summary>
-        /// 失敗が続いている時間と同じだけ待つ。待ち時間が倍々に延びるので、問い合わせるたびに制限が延ばされても抜け出せる。
+        /// 失敗が続いている時間と同じだけ待つ。待ち時間は倍々に延びる。
         /// 断られたときは、すぐ聞き直しても断られるだけなので 5 分から、
         /// それ以外は、PC の起動直後などでまだ通信できないだけかもしれないので 1 分から始める。
         /// </summary>
