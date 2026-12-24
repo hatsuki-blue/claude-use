@@ -125,12 +125,26 @@ function Invoke-Button($window, [string]$name) {
     Start-Sleep 1
 }
 
-# 円の中央の点の色。オレンジなら新しい値、灰色ならしばらく取れていない値
-function Assert-Dot([string]$expected) {
+# タスクバーの表示の左端から $dx、縦の中央から $dy の位置の、画面上の色
+function Get-Color([int]$dx, [int]$dy) {
     $r = Get-Rect (Find-Window 'Claude 使用量') 'ウィジェット'
     $image = [Drawing.Bitmap]::new(1, 1)
-    [Drawing.Graphics]::FromImage($image).CopyFromScreen($r.Left + 17, [int](($r.Top + $r.Bottom) / 2) - 2, 0, 0, $image.Size)
-    $c = $image.GetPixel(0, 0)
+    [Drawing.Graphics]::FromImage($image).CopyFromScreen($r.Left + $dx, [int](($r.Top + $r.Bottom) / 2) + $dy, 0, 0, $image.Size)
+    $image.GetPixel(0, 0)
+}
+
+# その位置まで使用率の色 (緑・黄・赤) が届いているか。届いていない部分は灰色
+function Test-Filled([string]$name, [int]$dx, [int]$dy) {
+    $c = Get-Color $dx $dy
+    $channels = [int[]]($c.R, $c.G, $c.B) | Measure-Object -Minimum -Maximum
+    $filled = $channels.Maximum - $channels.Minimum -gt 60
+    Write-Host "${name}: $(if ($filled) { '塗りあり' } else { '塗りなし' }) ($($c.R), $($c.G), $($c.B))"
+    $filled
+}
+
+# 円の中央の点の色。オレンジなら新しい値、灰色ならしばらく取れていない値
+function Assert-Dot([string]$expected) {
+    $c = Get-Color 17 -2
     $actual = if ($c.R -gt 180 -and $c.B -lt 120) { 'オレンジ' } elseif ($c.R -eq $c.B) { '灰色' } else { '不明' }
     Write-Host "中央の点: $actual ($($c.R), $($c.G), $($c.B))"
     if ($actual -ne $expected) { throw "中央の点が$($expected)ではありません" }
@@ -171,6 +185,10 @@ try {
     if ($widget.Top -ne $barRect.Top -or $widget.Bottom -ne $barRect.Bottom -or
         $widget.Right -gt $trayRect.Left -or $trayRect.Left - $widget.Right -gt 20) { throw 'ウィジェットの位置が違います' }
     Assert-Dot 'オレンジ'
+
+    Write-Host '== 円は 7 日間 (2%)、下の線は 5 時間 (37%) の使用率を表す'
+    if (Test-Filled '円の右端 (25%)' 26 -2) { throw '円が 7 日間の使用率ではありません' }
+    if (-not (Test-Filled '下の線の左寄り (20%)' 26 18)) { throw '下の線が 5 時間の使用率ではありません' }
 
     Write-Host '== クリックすると、詳細画面が表示の真上に開く'
     $x = ($widget.Left + $widget.Right) / 2
