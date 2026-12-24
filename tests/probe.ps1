@@ -1,5 +1,5 @@
 # 調査用 (一時的): 素早いクリックで開いた詳細画面が、閉じる操作で閉じるかを記録する
-param([string]$Exe)
+param([string]$With, [string]$Without)
 $ErrorActionPreference = 'Continue'
 Add-Type -Namespace P -Name W -MemberDefinition @'
 [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; }
@@ -43,13 +43,9 @@ function Quick([int]$dx, [switch]$Keep) {
 }
 function Press([int]$hold, [int]$px, [int]$py, [string]$label) { "  $label ($hold ms 押す)"; Move-To $px $py; Ms 300; Down; Ms $hold; Trace '押している間'; Up; Ms 700; Trace '離したあと' }
 
-"== A. 動かさないクリック → 表示をもう一度押す"; Restart; Trace '最初'; Quick 0; Press 600 $x $y '表示を押す'
-"== B. 外で離すクリック → 表示をもう一度押す"; Restart; Quick (-60); Press 600 $x $y '表示を押す'
-"== C. 外で離すクリック → 表示を短く押す"; Restart; Quick (-60); Press 80 $x $y '表示を押す'
-"== D. 中で離すクリック → 表示をもう一度押す"; Restart; Quick (-30); Press 600 $x $y '表示を押す'
-"== E. 外で離すクリック → 関係ない場所を押す"; Restart; Quick (-60); Press 80 300 300 '別の場所を押す'
-"== F. 中で離し、動き続ける → 関係ない場所を押す"; Restart; foreach ($n in 1..3) { Quick (-30) -Keep; Press 80 300 300 '別の場所を押す' }
-"== G. 遠くで離し、動き続ける → 関係ない場所を押す"; Restart; foreach ($n in 1..3) { Quick (-200) -Keep; Press 80 300 300 '別の場所を押す' }
-"== H. 右クリックのメニューを開いて閉じる → クリック → 別の場所"; Restart; Move-To $x $y; Ms 300; [P.W]::mouse_event(8, 0, 0, 0, [UIntPtr]::Zero); Ms 60; [P.W]::mouse_event(16, 0, 0, 0, [UIntPtr]::Zero); Ms 700; Trace 'メニュー'; Press 80 300 300 '別の場所を押す'; Quick 0; Press 80 300 300 '別の場所を押す'
+foreach ($v in @('先に前面に出る版', $With), @('先に前面に出ない版', $Without)) {
+    $Exe = $v[1]; "== A. $($v[0])"; Restart
+    foreach ($n in 1..4) { Quick (-30) -Keep; Press 80 300 300 '別の場所を押す'; if ([P.W]::IsWindowVisible($script:popup)) { Restart } }
+}
 Get-Process ClaudeUsageMonitor -ErrorAction SilentlyContinue | Stop-Process -Force
 exit 0

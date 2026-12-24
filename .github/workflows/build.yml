@@ -35,4 +35,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: dotnet build src -c Release -o dist
-      - run: pwsh tests/probe.ps1 (Resolve-Path dist/ClaudeUsageMonitor.exe)
+      - run: |
+          $f = 'src/TaskbarWidget.xaml.cs'; $s = [IO.File]::ReadAllText($f); $t = $s.Replace('if (clicked) Native.SetForegroundWindow(_hwnd);', '')
+          if ($t -eq $s) { throw '外す行がありません' }; [IO.File]::WriteAllText($f, $t)
+          dotnet build src -c Release -o dist2
+      - run: pwsh tests/probe.ps1 (Resolve-Path dist/ClaudeUsageMonitor.exe) (Resolve-Path dist2/ClaudeUsageMonitor.exe)
