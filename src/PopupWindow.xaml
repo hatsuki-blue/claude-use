@@ -67,7 +67,7 @@
                         <TextBlock x:Name="SevenRemaining" />
                     </DockPanel>
                     <DockPanel Margin="0,8,0,5">
-                        <TextBlock x:Name="MemoState" DockPanel.Dock="Right" FontSize="11" Foreground="{StaticResource SubTextBrush}" />
+                        <TextBlock x:Name="MemoState" Text="保存済" DockPanel.Dock="Right" FontSize="11" Foreground="{StaticResource SubTextBrush}" />
                         <TextBlock Text="週間メモ" FontWeight="SemiBold" Foreground="{StaticResource SubTextBrush}" />
                     </DockPanel>
                     <Grid>
