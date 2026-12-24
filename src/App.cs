@@ -13,6 +13,7 @@ namespace ClaudeUsageMonitor
         private const string InstanceName = "ClaudeUsageMonitor-6b1f3c52";
 
         private readonly AppSettings _settings = AppSettings.Load();
+        private readonly RefreshSchedule _schedule = new();
         private readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromSeconds(10) };
         private TaskbarWidget _widget = null!;
         private PopupWindow _popup = null!;
@@ -24,8 +25,12 @@ namespace ClaudeUsageMonitor
         private string _message = "";
         private bool _busy;
         private bool _loggingIn;
-        private int _failures;
-        private DateTime _lastFinished = DateTime.MinValue;
+
+        /// <summary>最後の問い合わせが、利用者の操作によるものだったか。</summary>
+        private bool _asked;
+
+        /// <summary>初回の案内 (インストールやログイン) を開いたか。</summary>
+        private bool _guided;
 
         [STAThread]
         public static void Main()
@@ -85,22 +90,18 @@ namespace ClaudeUsageMonitor
         private void OnTick()
         {
             var now = DateTime.UtcNow;
-            var elapsed = now - _lastFinished;
-            var wait = RefreshSchedule.Next(_settings.IntervalMinutes, _failures);
-            // リセット時刻を過ぎたら、次の予定を待たずに取り直す
-            if (_failures == 0 && _usage?.AnyExpired(now) == true) wait = RefreshSchedule.Shortest;
-            if (elapsed >= wait || elapsed < TimeSpan.Zero) Refresh();
+            if (_schedule.IsDue(_settings.IntervalMinutes, _usage?.AnyExpired(now) == true, now)) Refresh();
             else Render();
         }
 
         /// <summary>タスクバーの表示の範囲 (物理ピクセル)。出していなければ null。</summary>
         internal Native.Rect? WidgetBounds => _widget.ScreenBounds;
 
-        public void RefreshNow() => Refresh();
+        public void RefreshNow() => Refresh(asked: true);
 
         public void Reschedule() => OnTick();
 
-        private async void Refresh()
+        private async void Refresh(bool asked = false)
         {
             if (_busy || _loggingIn) return;
             _busy = true;
@@ -109,23 +110,21 @@ namespace ClaudeUsageMonitor
             var result = (await ClaudeCli.FetchAsync(_settings.ClaudePath)).RejectReplay(_usage);
 
             _busy = false;
-            _lastFinished = DateTime.UtcNow;
+            _asked = asked;
+            _schedule.Finished(result.Status, _settings.IntervalMinutes, DateTime.UtcNow);
             _status = result.Status;
             _message = result.Message;
             if (result.Snapshot != null)
             {
-                _failures = 0;
                 _usage = _settings.LastUsage = result.Snapshot;
                 _settings.Save();
-            }
-            else
-            {
-                _failures++;
             }
             Render();
 
             // 一度も取得できていないのに操作が必要なときは、気づけるように案内を開く
-            if (_usage == null && _failures == 1 && _status is FetchStatus.LoginRequired or FetchStatus.ClaudeNotFound) OpenPopup();
+            if (_usage != null || _guided || _status is not (FetchStatus.LoginRequired or FetchStatus.ClaudeNotFound)) return;
+            _guided = true;
+            OpenPopup();
         }
 
         public async void Login()
@@ -134,7 +133,7 @@ namespace ClaudeUsageMonitor
             var path = ClaudeCli.Find(_settings.ClaudePath);
             if (path == null)
             {
-                Refresh();
+                RefreshNow();
                 return;
             }
             _loggingIn = true;
@@ -148,7 +147,7 @@ namespace ClaudeUsageMonitor
                 MessageBox.Show("ログイン画面を開けませんでした。\n" + e.Message, "Claude 利用制限モニター");
             }
             _loggingIn = false;
-            Refresh();
+            RefreshNow();
         }
 
         private void TogglePopup()
@@ -180,8 +179,11 @@ namespace ClaudeUsageMonitor
 
         private void Render()
         {
-            _popup.Render(_usage, _status, _message, _busy);
-            _widget.Render(_usage, stale: _status != FetchStatus.Ok);
+            var late = _usage == null || RefreshSchedule.IsLate(_usage.FetchedAt, _settings.IntervalMinutes, DateTime.UtcNow);
+            // 一時的に取れなくても、手元の値が新しいうちは騒がない。更新ボタンを押されたときは結果を伝える
+            var quiet = _status == FetchStatus.Unavailable && !late && !_asked;
+            _popup.Render(_usage, quiet ? FetchStatus.Ok : _status, _message, _busy, _schedule.Pace(_settings.IntervalMinutes));
+            _widget.Render(_usage, stale: late || _status is not (FetchStatus.Ok or FetchStatus.Unavailable));
             RenderTray();
         }
 
