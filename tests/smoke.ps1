@@ -85,6 +85,7 @@ function Assert-PopupAbove($widget) {
 }
 
 # マウスの左ボタンを押し、動かして、離す。動かさなければクリックになる。
+# 実際の操作に近づけるため、最後の移動のあとは待たずに離す。
 # -Quick は、動かしながらの素早いクリック。離したあともマウスは動き続ける
 function Invoke-Drag([int]$fromX, [int]$toX, [int]$y, [switch]$Quick) {
     $steps, $pause = if ($Quick) { 3, 10 } else { 10, 30 }
@@ -93,8 +94,8 @@ function Invoke-Drag([int]$fromX, [int]$toX, [int]$y, [switch]$Quick) {
     [Smoke.Win]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
     if (-not $Quick) { Start-Sleep -Milliseconds 300 }
     foreach ($i in 1..$steps) {
+        if ($i -gt 1) { Start-Sleep -Milliseconds $pause }
         [void][Smoke.Win]::SetCursorPos($fromX + ($toX - $fromX) * $i / $steps, $y)
-        Start-Sleep -Milliseconds $pause
     }
     [Smoke.Win]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
     if ($Quick) {
@@ -195,8 +196,8 @@ try {
     if ((Get-Rect (Find-Window 'Claude 使用量') 'ウィジェット').Left -ne $widget.Left) { throw 'クリックで位置が変わりました' }
     if (Test-Popup) { throw '枠の外で離したのに詳細画面が開きました' }
 
-    Write-Host '== ドラッグすると動き、詳細画面もその真上に開く'
-    Invoke-Drag $x ($x - 200) $y
+    Write-Host '== ドラッグすると離した位置まで動き、詳細画面もその真上に開く'
+    foreach ($i in 0..3) { Invoke-Drag ($x - 50 * $i) ($x - 50 * ($i + 1)) $y }
     $moved = Get-Rect (Find-Window 'Claude 使用量') 'ウィジェット'
     if ($widget.Left - $moved.Left -ne 200) { throw 'ドラッグした分だけ動いていません' }
     $window = Open-Popup

@@ -206,7 +206,9 @@ namespace ClaudeUsageMonitor
             _dragging = true;
             var max = (bar.Tray.Left - bar.Bounds.Left) / bar.Scale - 116;
             _settings.WidgetOffset = Math.Max(0, Math.Min(Math.Max(0, max), _dragStartOffset - moved));
-            Follow();
+            // マウスの 1 回の通知から「動いた」と「離した」が続けて届くことがある。すぐに動かすと、
+            // 「離した」の位置を動いたあとの表示から数えて行き過ぎるので、通知の処理が終わってから動かす
+            Dispatcher.BeginInvoke(new Action(Follow));
         }
 
         protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
