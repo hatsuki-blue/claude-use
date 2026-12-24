@@ -1,6 +1,8 @@
 # Claude 利用制限モニター
 
-Claude の 5 時間制限と週間制限の使用率を、Windows のタスクバーに常時表示するアプリです。
+Claude の 5 時間制限と週間制限の使用率を、Windows のタスクバーに常時表示する非公式アプリです。
+
+**[ClaudeUsageMonitor.exe をダウンロード](https://github.com/hatsuki-blue/claude-use/raw/main/download/ClaudeUsageMonitor.exe)** ([使い方](#使い方))
 
 - タスクバー(通知領域の左)に `5h 37%` / `7日間 2%` を表示。クリックで詳細、0.3 秒以上押したまま左右に動かすと位置調整、右クリックでメニュー(位置を戻すのもここから)
 - 詳細画面で残り時間・リセット時刻を確認。週間枠の配分メモも残せます(自動保存)
@@ -20,21 +22,23 @@ Claude の 5 時間制限と週間制限の使用率を、Windows のタスク�
 
 必要なもの: Windows 10 (1903 以降) / 11、Pro・Max などのサブスクリプションでログインした Claude Code
 
-1. GitHub の **Actions → build → 最新の実行 → Artifacts** から `ClaudeUsageMonitor` をダウンロードして展開
-2. `ClaudeUsageMonitor.exe` を好きな場所に置いて起動
+1. [ClaudeUsageMonitor.exe](https://github.com/hatsuki-blue/claude-use/raw/main/download/ClaudeUsageMonitor.exe) をダウンロード(GitHub へのログインは不要)
+2. 好きな場所に置いて起動
 3. 必要に応じて、タスクバーの表示をクリック → 歯車ボタンから設定
    - **Windows の起動時に自動で開始する**(初期設定はオフ)
    - **自動更新の間隔**: 1〜30 分(初期設定は 5 分)
 
 新しい版に入れ替えるときは、右クリック →「終了」で古い版を閉じてから、exe を置き換えて起動してください。設定とメモは引き継がれます。
 
-署名のない exe なので、初回に SmartScreen の警告が出ることがあります。
+署名のない exe なので、ダウンロード時や初回の起動時に警告が出ることがあります。
 
 自分でビルドする場合は [.NET SDK](https://dotnet.microsoft.com/download) 8 以降を入れて:
 
 ```
 dotnet build src -c Release -o dist
 ```
+
+配布しているのは `download/ClaudeUsageMonitor.exe` です。新しい版を出すときは、`src/ClaudeUsageMonitor.csproj` の `Version` を上げてビルドし、できた exe に差し替えます。
 
 ## 制限事項
 
