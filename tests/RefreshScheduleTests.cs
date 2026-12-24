@@ -36,31 +36,48 @@ public class RefreshScheduleTests
     public void 断られたら5分待ち_しばらく間隔を延ばしてから戻す()
     {
         Finish(FetchStatus.Ok, 1);
-        WaitForNext(1);
-        Finish(FetchStatus.Unavailable, 1);
-        Assert.Equal(5, WaitForNext(1));
-
-        // 続けて断られても、待ち時間は変わらない (更新ボタンを何度か押しても、間隔は 1 段しか延びない)
-        Finish(FetchStatus.Unavailable, 1);
-        Assert.Equal(5, WaitForNext(1));
-        Assert.Equal(2, _schedule.Pace(1));
-
-        Finish(FetchStatus.Ok, 1);
-        Assert.Equal(2, WaitForNext(1));
-
-        // もう一度断られたら、さらに 1 段延ばす
-        Finish(FetchStatus.Unavailable, 1);
-        WaitForNext(1);
-        Finish(FetchStatus.Ok, 1);
-        Assert.Equal(3, WaitForNext(1));
-
-        // 1 時間断られなければ 1 段ずつ戻る
-        foreach (var expected in new[] { 2, 1, 1 })
+        foreach (var expected in new[] { 2, 3, 5, 5 })
         {
-            _now = _now.AddHours(1);
+            WaitForNext(1);
+            Finish(FetchStatus.Unavailable, 1);
+            Assert.Equal(5, WaitForNext(1));
+            Finish(FetchStatus.Ok, 1);
+            Assert.Equal(expected, _schedule.Pace(1));
+        }
+
+        // 3 時間断られなければ 1 段ずつ戻る
+        foreach (var expected in new[] { 3, 2, 1, 1 })
+        {
+            _now = _now.AddHours(3);
             Finish(FetchStatus.Ok, 1);
             Assert.Equal(expected, WaitForNext(1));
         }
+    }
+
+    [Fact]
+    public void 断られ続けるあいだは_待ち時間を15分まで延ばす()
+    {
+        Finish(FetchStatus.Ok, 1);
+        WaitForNext(1);
+        foreach (var expected in new[] { 5, 5, 10, 15, 15 })
+        {
+            Finish(FetchStatus.Unavailable, 1);
+            Assert.Equal(expected, WaitForNext(1));
+        }
+        Assert.Equal(2, _schedule.Pace(1));
+    }
+
+    [Fact]
+    public void 更新ボタンを続けて押しても_待ち時間や間隔はほとんど延びない()
+    {
+        Finish(FetchStatus.Ok, 1);
+        for (var i = 0; i < 10; i++)
+        {
+            _now = _now.AddSeconds(10);
+            Finish(FetchStatus.Unavailable, 1);
+        }
+        Assert.Equal(5, WaitForNext(1));
+        Assert.Equal(2, _schedule.Pace(1));
     }
 
     [Theory]
@@ -77,26 +94,18 @@ public class RefreshScheduleTests
         Assert.Equal(expected, WaitForNext(interval));
     }
 
-    [Fact]
-    public void 起動直後などで通信できないときは_早めに再試行する()
+    [Theory]
+    [InlineData(FetchStatus.Unavailable)]
+    [InlineData(FetchStatus.LoginRequired)]
+    public void 起動直後から取れないときは_早めに再試行し_15分まで延ばす(FetchStatus status)
     {
-        foreach (var expected in new[] { 1, 2, 4, 5, 5 })
+        foreach (var expected in new[] { 1, 1, 2, 4, 8, 15, 15 })
         {
-            Finish(FetchStatus.Unavailable, 30);
+            Finish(status, 30);
             Assert.Equal(expected, WaitForNext(30));
         }
         Finish(FetchStatus.Ok, 1);
         Assert.Equal(1, WaitForNext(1));
-    }
-
-    [Fact]
-    public void ログインなどの操作を待つあいだは_間隔を30分まで延ばす()
-    {
-        foreach (var expected in new[] { 1, 2, 4, 8, 16, 30, 30 })
-        {
-            Finish(FetchStatus.LoginRequired, 1);
-            Assert.Equal(expected, WaitForNext(1));
-        }
     }
 
     [Fact]
@@ -114,10 +123,10 @@ public class RefreshScheduleTests
     }
 
     [Theory]
-    [InlineData(1, 11, false)]
-    [InlineData(1, 12, true)]
-    [InlineData(30, 40, false)]
-    [InlineData(30, 41, true)]
-    public void 予定より10分以上遅れたら_古い値とみなす(int interval, int minutes, bool expected) =>
+    [InlineData(1, 16, false)]
+    [InlineData(1, 17, true)]
+    [InlineData(30, 45, false)]
+    [InlineData(30, 46, true)]
+    public void 予定より15分以上遅れたら_古い値とみなす(int interval, int minutes, bool expected) =>
         Assert.Equal(expected, RefreshSchedule.IsLate(Start, interval, Start.AddMinutes(minutes)));
 }
