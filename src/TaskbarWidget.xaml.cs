@@ -215,9 +215,11 @@ namespace ClaudeUsageMonitor
             // 離す直前の移動は通知されないことがあるので、離した位置も反映する
             Drag(e);
             _pressed = false;
-            // 前面に出てから知らせる。マウスが外へ出ると、あとからでは出られなくなる。
-            // 出られないまま詳細画面を開くと、ほかの場所をクリックしても閉じない
-            var clicked = !_dragging && Native.SetForegroundWindow(_hwnd) && Native.GetForegroundWindow() == _hwnd;
+            // ふつうのボタンと同じく、枠の外で離したら取り消しとみなす。
+            // 外で離すと前面に出られず、詳細画面を開いても、ほかの場所のクリックで閉じなくなる
+            var clicked = !_dragging && new Rect(RenderSize).Contains(e.GetPosition(this));
+            // 離してすぐマウスが外へ出ても前面で開けるように、先に前面に出ておく
+            if (clicked) Native.SetForegroundWindow(_hwnd);
             ReleaseMouseCapture();
             if (_dragging) _settings.Save();
             else if (clicked) Clicked?.Invoke();

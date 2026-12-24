@@ -84,7 +84,8 @@ function Assert-PopupAbove($widget) {
     if ([Math]::Abs($offset) -gt 1) { throw "ポップアップの中心が $offset px ずれています" }
 }
 
-# マウスの左ボタンを押し、動かして、離す。動かさなければクリックになる。-Quick は、動かしながらの素早いクリック
+# マウスの左ボタンを押し、動かして、離す。動かさなければクリックになる。
+# -Quick は、動かしながらの素早いクリック。離したあともマウスは動き続ける
 function Invoke-Drag([int]$fromX, [int]$toX, [int]$y, [switch]$Quick) {
     $steps, $pause = if ($Quick) { 3, 10 } else { 10, 30 }
     [void][Smoke.Win]::SetCursorPos($fromX, $y)
@@ -96,8 +97,13 @@ function Invoke-Drag([int]$fromX, [int]$toX, [int]$y, [switch]$Quick) {
         Start-Sleep -Milliseconds $pause
     }
     [Smoke.Win]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+    if ($Quick) {
+        foreach ($i in 1..20) { [void][Smoke.Win]::SetCursorPos($toX - 10 * $i, $y - 10 * $i); Start-Sleep -Milliseconds 5 }
+    }
     Start-Sleep 1
 }
+
+function Test-Popup { [Smoke.Win]::IsWindowVisible((Find-Window 'Claude 利用制限モニター')) }
 
 function Find-Control($window, [string]$name) {
     $condition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $name)
@@ -174,13 +180,20 @@ try {
 
     Write-Host '== もう一度クリックすると閉じる'
     Invoke-Drag $x $x $y
-    if ([Smoke.Win]::IsWindowVisible((Find-Window 'Claude 利用制限モニター'))) { throw '詳細画面が閉じません' }
+    if (Test-Popup) { throw '詳細画面が閉じません' }
 
-    Write-Host '== マウスを動かしながら素早くクリックしても、位置は変わらずに詳細画面が開く'
-    Invoke-Drag $x ($x - 60) $y -Quick
+    Write-Host '== マウスを動かしながら素早くクリックしても、位置は変わらずに詳細画面が開き、ほかの場所を押せば閉じる'
+    Invoke-Drag $x ($x - 40) $y -Quick
     if ((Get-Rect (Find-Window 'Claude 使用量') 'ウィジェット').Left -ne $widget.Left) { throw 'クリックで位置が変わりました' }
     Assert-PopupAbove $widget
-    Invoke-Drag $x $x $y
+    $empty = $barRect.Left + 100
+    Invoke-Drag $empty $empty $y
+    if (Test-Popup) { throw 'ほかの場所を押しても詳細画面が閉じません' }
+
+    Write-Host '== 押したまま素早く枠の外へ出て離したら、何もしない'
+    Invoke-Drag $x ($x - 200) $y -Quick
+    if ((Get-Rect (Find-Window 'Claude 使用量') 'ウィジェット').Left -ne $widget.Left) { throw 'クリックで位置が変わりました' }
+    if (Test-Popup) { throw '枠の外で離したのに詳細画面が開きました' }
 
     Write-Host '== ドラッグすると動き、詳細画面もその真上に開く'
     Invoke-Drag $x ($x - 200) $y
