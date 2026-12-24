@@ -69,7 +69,7 @@ namespace ClaudeUsageMonitor
         }
 
         /// <summary>タスクバーの表示の真上に合わせる。表示を出していないときは、通知領域側の角に寄せる。</summary>
-        public void Reposition()
+        private void Reposition()
         {
             var hwnd = new WindowInteropHelper(this).Handle;
             if (hwnd == IntPtr.Zero) return;
@@ -168,7 +168,7 @@ namespace ClaudeUsageMonitor
             // 画面を開いたときに現在の状態を映すだけでも呼ばれる
             if (wanted == AutoStart.Enabled || AutoStart.TrySet(wanted)) return;
             AutoStartBox.IsChecked = !wanted;
-            AutoStartBox.Content = "自動起動を変更できませんでした (Windows に拒否されました)";
+            AutoStartBox.Content = "Windows に自動起動の変更を拒否されました";
         }
 
         private void OnIntervalChanged(object sender, SelectionChangedEventArgs e)

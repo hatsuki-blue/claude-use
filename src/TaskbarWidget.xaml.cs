@@ -30,7 +30,6 @@ namespace ClaudeUsageMonitor
         private double _dragStartOffset;
 
         public event Action? Clicked;
-        public event Action? Dragged;
         public event Action? MenuRequested;
 
         public TaskbarWidget(AppSettings settings)
@@ -200,7 +199,6 @@ namespace ClaudeUsageMonitor
             var max = (bar.Tray.Left - bar.Bounds.Left) / bar.Scale - 116;
             _settings.WidgetOffset = Math.Max(0, Math.Min(Math.Max(0, max), _dragStartOffset - moved));
             Follow();
-            Dragged?.Invoke();
         }
 
         protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)

@@ -55,7 +55,6 @@ namespace ClaudeUsageMonitor
             _popup = new PopupWindow(this, _settings);
             _widget = new TaskbarWidget(_settings);
             _widget.Clicked += TogglePopup;
-            _widget.Dragged += _popup.Reposition;
 
             _menu = new Forms.ContextMenuStrip();
             _menu.Items.Add("開く", null, (_, _) => OpenPopup());
