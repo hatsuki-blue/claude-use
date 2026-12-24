@@ -17,10 +17,10 @@ namespace ClaudeUsageMonitor
         private const double DragThreshold = 5;
 
         /// <summary>
-        /// 押してからこの時間 (ミリ秒) がたつまでは動かさない。
-        /// マウスを動かしながら素早くクリックしたときに、ドラッグとみなして位置がずれないようにするため。
+        /// 押してからこの時間 (ミリ秒) たたないうちに離したら、動いていてもクリックとみなし、元の位置に戻す。
+        /// マウスを動かしながら素早くクリックしたときに、位置がずれたままにならないようにするため。
         /// </summary>
-        private const int DragDelay = 300;
+        private const int ClickTime = 200;
 
         private readonly AppSettings _settings;
         private readonly DispatcherTimer _follow;
@@ -202,7 +202,7 @@ namespace ClaudeUsageMonitor
             var bar = Taskbar.Find();
             if (bar == null) return;
             var moved = (ScreenX(e) - _dragStartX) / bar.Scale;
-            if (!_dragging && (e.Timestamp - _pressedAt < DragDelay || Math.Abs(moved) < DragThreshold)) return;
+            if (!_dragging && Math.Abs(moved) < DragThreshold) return;
             _dragging = true;
             var max = (bar.Tray.Left - bar.Bounds.Left) / bar.Scale - 116;
             _settings.WidgetOffset = Math.Max(0, Math.Min(Math.Max(0, max), _dragStartOffset - moved));
@@ -217,11 +217,21 @@ namespace ClaudeUsageMonitor
             // 離す直前の移動は通知されないことがあるので、離した位置も反映する
             Drag(e);
             _pressed = false;
+            var released = PointToScreen(e.GetPosition(this));
             ReleaseMouseCapture();
-            if (_dragging) _settings.Save();
+            if (_dragging)
+            {
+                if (e.Timestamp - _pressedAt >= ClickTime)
+                {
+                    _settings.Save();
+                    return;
+                }
+                _settings.WidgetOffset = _dragStartOffset;
+                Follow();
+            }
             // ふつうのボタンと同じく、枠の外で離したら取り消しとみなす。
             // 外で離すと前面に出られず、詳細画面を開いても、ほかの場所のクリックで閉じなくなる
-            else if (new Rect(RenderSize).Contains(e.GetPosition(this))) Clicked?.Invoke();
+            if (new Rect(RenderSize).Contains(PointFromScreen(released))) Clicked?.Invoke();
         }
 
         protected override void OnLostMouseCapture(MouseEventArgs e) => _pressed = false;
