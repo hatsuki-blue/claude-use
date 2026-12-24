@@ -196,8 +196,19 @@ try {
     if ((Get-Rect (Find-Window 'Claude 使用量') 'ウィジェット').Left -ne $widget.Left) { throw 'クリックで位置が変わりました' }
     if (Test-Popup) { throw '枠の外で離したのに詳細画面が開きました' }
 
+    Write-Host '== 押してすぐに動かしても、遅れずについてくる'
+    [void][Smoke.Win]::SetCursorPos($x, $y)
+    Start-Sleep -Milliseconds 300
+    [Smoke.Win]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+    [void][Smoke.Win]::SetCursorPos($x - 50, $y)
+    Start-Sleep -Milliseconds 100
+    $early = Get-Rect (Find-Window 'Claude 使用量') 'ウィジェット'
+    Start-Sleep -Milliseconds 200
+    [Smoke.Win]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+    if ($widget.Left - $early.Left -ne 50) { throw '押した直後の移動についてきません' }
+
     Write-Host '== ドラッグすると離した位置まで動き、詳細画面もその真上に開く'
-    foreach ($i in 0..3) { Invoke-Drag ($x - 50 * $i) ($x - 50 * ($i + 1)) $y }
+    foreach ($i in 1..3) { Invoke-Drag ($x - 50 * $i) ($x - 50 * ($i + 1)) $y }
     $moved = Get-Rect (Find-Window 'Claude 使用量') 'ウィジェット'
     if ($widget.Left - $moved.Left -ne 200) { throw 'ドラッグした分だけ動いていません' }
     $window = Open-Popup
