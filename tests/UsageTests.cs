@@ -7,10 +7,10 @@ public class UsageTests
     private static readonly DateTime Now = new(2026, 12, 24, 5, 11, 11, DateTimeKind.Utc);
     private static readonly TimeZoneInfo Jst = TimeZoneInfo.CreateCustomTimeZone("JST", TimeSpan.FromHours(9), "JST", "JST");
 
-    private static FetchResult? Parse(string usage) => UsageParser.Parse(
-        "{\"type\":\"system\",\"subtype\":\"init\"}\nnot json control_response\n" +
-        "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"r\",\"response\":" + usage + "}}\r\n",
-        "r", Now);
+    private static FetchResult? ParseLine(string line) => UsageParser.ParseLine(line, "r", Now);
+
+    private static FetchResult? Parse(string usage) =>
+        ParseLine("{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"r\",\"response\":" + usage + "}}");
 
     [Fact]
     public void 使用量を読み取る()
@@ -53,12 +53,37 @@ public class UsageTests
         Assert.Equal(expected, Parse(usage)!.Status);
 
     [Fact]
-    public void 古いバージョンのエラー応答と無応答()
+    public void 通信失敗時に使い回された古い値を更新とみなさない()
     {
-        var error = UsageParser.Parse(
-            "{\"type\":\"control_response\",\"response\":{\"subtype\":\"error\",\"request_id\":\"r\",\"error\":\"Unsupported\"}}", "r", Now);
+        FetchResult Answer(int percent, string extra) => Parse(
+            "{\"rate_limits_available\":true,\"rate_limits\":{\"five_hour\":{\"utilization\":" + percent +
+            ",\"resets_at\":\"2026-12-24T07:59:59.943648+00:00\"},\"seven_day\":{\"utilization\":0,\"resets_at\":null}" + extra + "}}")!;
+        const string limits = ",\"limits\":[]";
+
+        var last = Answer(37, limits).Snapshot!;
+        // アプリを再起動すると、保存した値はミリ秒までになる
+        last.FiveHour!.ResetsAt = new DateTime(2026, 12, 24, 7, 59, 59, 943, DateTimeKind.Utc);
+
+        Assert.Equal(FetchStatus.Unavailable, Answer(37, "").RejectReplay(last).Status);
+        Assert.Equal(FetchStatus.Ok, Answer(37, limits).RejectReplay(last).Status);
+        Assert.Equal(FetchStatus.Ok, Answer(38, "").RejectReplay(last).Status);
+        Assert.Equal(FetchStatus.Ok, Answer(37, "").RejectReplay(null).Status);
+        // limits を返さない環境では見分けられないので、そのまま受け入れる
+        Assert.Equal(FetchStatus.Ok, Answer(37, "").RejectReplay(Answer(37, "").Snapshot).Status);
+    }
+
+    [Fact]
+    public void 古いバージョンのエラー応答()
+    {
+        var error = ParseLine("{\"type\":\"control_response\",\"response\":{\"subtype\":\"error\",\"request_id\":\"r\",\"error\":\"Unsupported\"}}");
         Assert.Equal(FetchStatus.Failed, error!.Status);
         Assert.Contains("Unsupported", error.Message);
-        Assert.Null(UsageParser.Parse("", "r", Now));
     }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("{\"type\":\"system\",\"subtype\":\"init\"}")]
+    [InlineData("not json control_response")]
+    [InlineData("{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"other\",\"response\":{}}}")]
+    public void 応答以外の行は読み飛ばす(string line) => Assert.Null(ParseLine(line));
 }

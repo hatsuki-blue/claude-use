@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Security;
 using System.Text;
 using System.Web.Script.Serialization;
 using Microsoft.Win32;
@@ -79,18 +80,28 @@ namespace ClaudeUsageMonitor
                 using var key = Registry.CurrentUser.OpenSubKey(RunKey);
                 return key?.GetValue(ValueName) is string;
             }
-            set
+        }
+
+        /// <returns>変更できたか。組織のポリシーやウイルス対策ソフトに拒否されることがある。</returns>
+        public static bool TrySet(bool enabled)
+        {
+            try
             {
                 using var key = Registry.CurrentUser.CreateSubKey(RunKey);
-                if (value) key.SetValue(ValueName, Command);
+                if (enabled) key.SetValue(ValueName, Command);
                 else key.DeleteValue(ValueName, throwOnMissingValue: false);
+                return true;
+            }
+            catch (Exception e) when (e is UnauthorizedAccessException or SecurityException or IOException)
+            {
+                return false;
             }
         }
 
         /// <summary>exe を移動したあとも起動できるよう、登録済みならパスを更新する。</summary>
         public static void RefreshPath()
         {
-            if (Enabled) Enabled = true;
+            if (Enabled) TrySet(true);
         }
     }
 }

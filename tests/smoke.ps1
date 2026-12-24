@@ -9,8 +9,14 @@ $five = [DateTime]::UtcNow.AddHours(2).AddMinutes(5).ToString('o')
 $seven = [DateTime]::UtcNow.AddDays(6).AddHours(3).ToString('o')
 $response = '{"type":"control_response","response":{"subtype":"success","request_id":"usage-1","response":{"rate_limits_available":true,"rate_limits":{"five_hour":{"utilization":37,"resets_at":"' + $five + '"},"seven_day":{"utilization":2,"resets_at":"' + $seven + '"}}}}}'
 [IO.File]::WriteAllText("$work\response.json", "$response`r`n")
-# 標準入力の要求をそのまま記録してから応答する
-[IO.File]::WriteAllText("$work\claude.cmd", "@echo off`r`nfindstr `"^`" > `"%~dp0request.txt`"`r`ntype `"%~dp0response.json`"`r`n")
+# 標準入力から要求を 1 行読んで記録してから応答する
+[IO.File]::WriteAllText("$work\claude.cmd", @'
+@echo off
+setlocal EnableDelayedExpansion
+set /p REQUEST=
+> "%~dp0request.txt" echo(!REQUEST!
+type "%~dp0response.json"
+'@)
 
 function Save-Screen([string]$name) {
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
