@@ -12,7 +12,7 @@ namespace ClaudeUsageMonitor
     {
         private const string UsagePage = "https://claude.ai/settings/usage";
         private const string SetupPage = "https://code.claude.com/docs/ja/setup";
-        private static readonly int[] Intervals = { 3, 5, 10, 15, 30 };
+        private static readonly int[] Intervals = { 1, 3, 5, 10, 15, 30 };
 
         private readonly App _app;
         private readonly AppSettings _settings;
@@ -35,7 +35,7 @@ namespace ClaudeUsageMonitor
 
             Memo.Text = settings.WeeklyMemo;
             foreach (var m in Intervals) IntervalBox.Items.Add(m);
-            IntervalBox.SelectedIndex = Math.Max(0, Array.IndexOf(Intervals, settings.IntervalMinutes));
+            IntervalBox.SelectedIndex = Array.IndexOf(Intervals, settings.IntervalMinutes);
             _ready = true;
 
             SizeChanged += (_, _) => Reposition();
@@ -156,10 +156,12 @@ namespace ClaudeUsageMonitor
             RenderSettings();
         }
 
-        private void OnAutoStart(object sender, RoutedEventArgs e)
+        private void OnAutoStartChanged(object sender, RoutedEventArgs e)
         {
-            if (AutoStart.TrySet(AutoStartBox.IsChecked == true)) return;
-            AutoStartBox.IsChecked = AutoStart.Enabled;
+            var wanted = AutoStartBox.IsChecked == true;
+            // 画面を開いたときに現在の状態を映すだけでも呼ばれる
+            if (wanted == AutoStart.Enabled || AutoStart.TrySet(wanted)) return;
+            AutoStartBox.IsChecked = !wanted;
             AutoStartBox.Content = "自動起動を変更できませんでした (Windows に拒否されました)";
         }
 

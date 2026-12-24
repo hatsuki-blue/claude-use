@@ -72,6 +72,18 @@ public class UsageTests
         Assert.Equal(FetchStatus.Ok, Answer(37, "").RejectReplay(Answer(37, "").Snapshot).Status);
     }
 
+    [Theory]
+    [InlineData(1, 0, 1)]
+    [InlineData(5, 0, 5)]
+    [InlineData(0, 0, 1)]
+    [InlineData(5, 1, 1)]
+    [InlineData(5, 2, 2)]
+    [InlineData(1, 5, 16)]
+    [InlineData(1, 6, 30)]
+    [InlineData(30, 1000, 30)]
+    public void 次の問い合わせまでの間隔(int intervalMinutes, int failures, int expectedMinutes) =>
+        Assert.Equal(TimeSpan.FromMinutes(expectedMinutes), RefreshSchedule.Next(intervalMinutes, failures));
+
     [Fact]
     public void 古いバージョンのエラー応答()
     {
