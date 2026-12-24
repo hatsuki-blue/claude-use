@@ -16,6 +16,17 @@ Add-Type -Namespace Smoke -Name Win -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out Rect rect);
 [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
 [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+[StructLayout(LayoutKind.Sequential)] public struct Pt { public int X, Y; }
+[StructLayout(LayoutKind.Sequential)] public struct Gui { public int Size, Flags; public IntPtr Active, Focus, Capture, Menu, MoveSize, Caret; public Rect CaretRect; }
+[DllImport("user32.dll")] public static extern bool GetCursorPos(out Pt p);
+[DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(Pt p);
+[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, IntPtr pid);
+[DllImport("user32.dll")] public static extern bool GetGUIThreadInfo(uint thread, ref Gui info);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int n);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
+[DllImport("user32.dll")] public static extern short GetAsyncKeyState(int key);
+public static string Name(IntPtr h) { if (h == IntPtr.Zero) return "-"; var t = new System.Text.StringBuilder(80); var c = new System.Text.StringBuilder(80); GetWindowText(h, t, 80); GetClassName(h, c, 80); var s = c.ToString(); return t + "/" + (s.Length > 24 ? s.Substring(0, 24) : s); }
 [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int dx, int dy, uint data, UIntPtr extra);
 '@
 
@@ -133,6 +144,39 @@ try {
     $widget = Get-Rect (Find-Window 'Claude 使用量') 'ウィジェット'
     if ($widget.Top -ne $barRect.Top -or $widget.Bottom -ne $barRect.Bottom -or
         $widget.Right -gt $trayRect.Left -or $trayRect.Left - $widget.Right -gt 20) { throw 'ウィジェットの位置が違います' }
+
+    # 調査用: ドラッグ中のマウスの行き先
+    function Show-State([string]$label) {
+        $w = Find-Window 'Claude 使用量'; $p = [Smoke.Win+Pt]::new(); [void][Smoke.Win]::GetCursorPos([ref]$p)
+        $g = [Smoke.Win+Gui]::new(); $g.Size = [Runtime.InteropServices.Marshal]::SizeOf($g)
+        [void][Smoke.Win]::GetGUIThreadInfo([Smoke.Win]::GetWindowThreadProcessId($w, [IntPtr]::Zero), [ref]$g)
+        $r = [Smoke.Win+Rect]::new(); [void][Smoke.Win]::GetWindowRect($w, [ref]$r)
+        Write-Host ("TRACE {0,-10} x={1} left={2} under=[{3}] fg=[{4}] active=[{5}] capture=[{6}] popup={7} btn={8}" -f $label, $p.X, $r.Left,
+            [Smoke.Win]::Name([Smoke.Win]::WindowFromPoint($p)), [Smoke.Win]::Name([Smoke.Win]::GetForegroundWindow()), [Smoke.Win]::Name($g.Active), [Smoke.Win]::Name($g.Capture),
+            [Smoke.Win]::IsWindowVisible((Find-Window 'Claude 利用制限モニター')), ([Smoke.Win]::GetAsyncKeyState(1) -band 0x8000))
+    }
+    function Trace-Drag([string]$title, [int]$dx, [bool]$real) {
+        Write-Host "TRACE --- $title (dx=$dx real=$real)"
+        $r = [Smoke.Win+Rect]::new(); [void][Smoke.Win]::GetWindowRect((Find-Window 'Claude 使用量'), [ref]$r)
+        $x0 = [int](($r.Left + $r.Right) / 2); $yy = [int](($r.Top + $r.Bottom) / 2); $sw = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+        function Move-To([int]$tx) {
+            if ($real) { [Smoke.Win]::mouse_event(0x8001, [int][Math]::Ceiling($tx * 65536 / $sw.Width), [int][Math]::Ceiling($yy * 65536 / $sw.Height), 0, [UIntPtr]::Zero) }
+            else { [void][Smoke.Win]::SetCursorPos($tx, $yy) }
+        }
+        Move-To $x0; Start-Sleep -Milliseconds 300; Show-State 'before'
+        [Smoke.Win]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 300; Show-State 'pressed'
+        if ($dx) { foreach ($i in 1..4) { Move-To ($x0 + $dx * $i / 4); Start-Sleep -Milliseconds 60; Show-State "move$i" } }
+        [Smoke.Win]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 1000; Show-State 'released'
+        Write-Host "TRACE offset=$((Get-Saved).WidgetOffset)"
+    }
+    Trace-Drag '閉じた状態・SetCursorPos' -60 $false
+    Trace-Drag '閉じた状態・実入力' -60 $true
+    Trace-Drag 'クリックで開く' 0 $true
+    Trace-Drag '開いた状態・SetCursorPos' -60 $false
+    Trace-Drag '開いた状態・実入力' -60 $true
+    Trace-Drag 'クリック' 0 $true
+    Trace-Drag 'クリック' 0 $true
+    throw '調査はここまで'
 
     Write-Host '== クリックすると、詳細画面が表示の真上に開く'
     $x = ($widget.Left + $widget.Right) / 2
