@@ -83,11 +83,12 @@
             <!-- 設定 -->
             <Border x:Name="SettingsPanel" Style="{StaticResource Card}" Visibility="Collapsed">
                 <StackPanel>
-                    <CheckBox x:Name="AutoStartBox" Foreground="{StaticResource TextBrush}" Content="Windows の起動時に自動で開始する"
-                              Click="OnAutoStart" />
+                    <CheckBox x:Name="AutoStartBox" Style="{StaticResource Switch}" Content="Windows の起動時に自動で開始する"
+                              Checked="OnAutoStartChanged" Unchecked="OnAutoStartChanged" />
                     <DockPanel Margin="0,10,0,0">
                         <ListBox x:Name="IntervalBox" DockPanel.Dock="Right" Style="{StaticResource Segments}"
-                                 AutomationProperties.Name="自動更新の間隔（分）" SelectionChanged="OnIntervalChanged" />
+                                 AutomationProperties.Name="自動更新の間隔（分）" SelectionChanged="OnIntervalChanged"
+                                 ToolTip="短くすると、サーバー側の回数制限で一時的に取得できないことがあります" />
                         <TextBlock Text="自動更新の間隔（分）" VerticalAlignment="Center" />
                     </DockPanel>
                     <DockPanel Margin="0,10,0,0">

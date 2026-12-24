@@ -147,6 +147,25 @@ namespace ClaudeUsageMonitor
         private static string Detail(string? s) => string.IsNullOrWhiteSpace(s) ? "" : $" ({s})";
     }
 
+    /// <summary>前回の問い合わせが終わってから、次に問い合わせるまでの間隔。</summary>
+    public static class RefreshSchedule
+    {
+        /// <summary>
+        /// Claude Code は前回の取得から 60 秒たつまで手元の値を返すので、これより短くしても新しい値にはならない。
+        /// </summary>
+        public static readonly TimeSpan Shortest = TimeSpan.FromMinutes(1);
+
+        private const double LongestRetryMinutes = 30;
+
+        /// <summary>
+        /// 失敗が続くあいだは 1 分から倍々に延ばす。
+        /// PC の起動直後などの一時的な切断からは早く復帰し、サーバーの回数制限には負荷をかけないため。
+        /// </summary>
+        public static TimeSpan Next(int intervalMinutes, int failures) => TimeSpan.FromMinutes(failures == 0
+            ? Math.Max(Shortest.TotalMinutes, intervalMinutes)
+            : Math.Min(LongestRetryMinutes, Math.Pow(2, Math.Min(failures - 1, 5))));
+    }
+
     /// <summary>画面に出す文字列。</summary>
     public static class UsageFormat
     {
