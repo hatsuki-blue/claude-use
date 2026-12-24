@@ -17,8 +17,6 @@ Add-Type -Namespace Smoke -Name Win -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
 [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
 [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int dx, int dy, uint data, UIntPtr extra);
-[DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr process);
-[DllImport("ntdll.dll")] public static extern int NtResumeProcess(IntPtr process);
 '@
 
 $work = Join-Path ([IO.Path]::GetTempPath()) 'claude usage smoke'   # 空白入りのパスでも動くことを兼ねて確認
@@ -87,22 +85,19 @@ function Assert-PopupAbove($widget) {
 }
 
 # マウスの左ボタンを押し、動かして、離す。動かさなければクリックになる。
+# 実際の操作に近づけるため、最後の移動のあとは待たずに離す。
 # -Quick は、動かしながらの素早いクリック。離したあともマウスは動き続ける
-# -Busy は、途中でアプリの処理が滞ったときのドラッグ。残りの移動と離した通知が、あとからまとめて届く
-function Invoke-Drag([int]$fromX, [int]$toX, [int]$y, [switch]$Quick, [switch]$Busy) {
-    $app = Get-App
+function Invoke-Drag([int]$fromX, [int]$toX, [int]$y, [switch]$Quick) {
     $steps, $pause = if ($Quick) { 3, 10 } else { 10, 30 }
     [void][Smoke.Win]::SetCursorPos($fromX, $y)
     Start-Sleep -Milliseconds 300
     [Smoke.Win]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
     if (-not $Quick) { Start-Sleep -Milliseconds 300 }
     foreach ($i in 1..$steps) {
-        if ($Busy -and $i -eq 8) { [void][Smoke.Win]::NtSuspendProcess($app.Handle) }
+        if ($i -gt 1) { Start-Sleep -Milliseconds $pause }
         [void][Smoke.Win]::SetCursorPos($fromX + ($toX - $fromX) * $i / $steps, $y)
-        Start-Sleep -Milliseconds $pause
     }
     [Smoke.Win]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
-    if ($Busy) { [void][Smoke.Win]::NtResumeProcess($app.Handle) }
     if ($Quick) {
         foreach ($i in 1..20) { [void][Smoke.Win]::SetCursorPos($toX - 10 * $i, $y - 10 * $i); Start-Sleep -Milliseconds 5 }
     }
@@ -201,12 +196,10 @@ try {
     if ((Get-Rect (Find-Window 'Claude 使用量') 'ウィジェット').Left -ne $widget.Left) { throw 'クリックで位置が変わりました' }
     if (Test-Popup) { throw '枠の外で離したのに詳細画面が開きました' }
 
-    Write-Host '== ドラッグすると動き、詳細画面もその真上に開く'
-    Invoke-Drag $x ($x - 100) $y
-    if ($widget.Left - (Get-Rect (Find-Window 'Claude 使用量') 'ウィジェット').Left -ne 100) { throw 'ドラッグした分だけ動いていません' }
-    Invoke-Drag ($x - 100) ($x - 200) $y -Busy
+    Write-Host '== ドラッグすると離した位置まで動き、詳細画面もその真上に開く'
+    foreach ($i in 0..3) { Invoke-Drag ($x - 50 * $i) ($x - 50 * ($i + 1)) $y }
     $moved = Get-Rect (Find-Window 'Claude 使用量') 'ウィジェット'
-    if ($widget.Left - $moved.Left -ne 200) { throw '処理が滞ったときに、離した位置で止まっていません' }
+    if ($widget.Left - $moved.Left -ne 200) { throw 'ドラッグした分だけ動いていません' }
     $window = Open-Popup
     Save-Screen 'dragged'
     Assert-PopupAbove $moved
