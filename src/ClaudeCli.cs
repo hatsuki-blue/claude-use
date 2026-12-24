@@ -20,6 +20,8 @@ namespace ClaudeUsageMonitor
             "{\"type\":\"control_request\",\"request_id\":\"" + RequestId + "\"," +
             "\"request\":{\"subtype\":\"get_usage\",\"skip_behaviors\":true}}\n";
 
+        public const string NoResponse = "Claude Code の応答がありません。自動で再試行します。";
+
         // 会話は始めない (モデルを呼ばないので利用枠を消費しない)。
         // フック・プラグイン・MCP サーバーも読み込ませない。
         private const string UsageArguments =
@@ -27,6 +29,7 @@ namespace ClaudeUsageMonitor
             "--setting-sources \"\" --strict-mcp-config --no-session-persistence";
 
         private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(60);
+        private static readonly TimeSpan ExitGrace = TimeSpan.FromSeconds(10);
 
         // これらがあるとサブスクリプションではなく API キー等の扱いになったり、使用量の取得が止められたりする
         private static readonly string[] RemovedVariables =
@@ -63,15 +66,17 @@ namespace ClaudeUsageMonitor
             yield return Path.Combine(roaming, @"npm\claude.cmd");
             yield return Path.Combine(local, @"Microsoft\WinGet\Links\claude.exe");
 
-            // Claude デスクトップアプリに同梱されている Claude Code (バージョン別フォルダー)
-            var bundled = Path.Combine(roaming, @"Claude\claude-code");
-            if (Directory.Exists(bundled))
+            // Claude デスクトップアプリに同梱されている Claude Code (バージョン別フォルダー)。
+            // ストア形式 (MSIX) で入れた場合、AppData への書き込みは Packages の下へ振り替えられる
+            var bundles = new[]
             {
-                foreach (var dir in Directory.GetDirectories(bundled)
-                             .OrderByDescending(d => Version.TryParse(Path.GetFileName(d), out var v) ? v : new Version(0, 0)))
-                {
-                    yield return Path.Combine(dir, "claude.exe");
-                }
+                Path.Combine(roaming, @"Claude\claude-code"),
+                Path.Combine(local, @"Packages\Claude_pzs8sxrjxfjjc\LocalCache\Roaming\Claude\claude-code"),
+            };
+            foreach (var dir in bundles.Where(Directory.Exists).SelectMany(b => Directory.GetDirectories(b))
+                         .OrderByDescending(d => Version.TryParse(Path.GetFileName(d), out var v) ? v : new Version(0, 0)))
+            {
+                yield return Path.Combine(dir, "claude.exe");
             }
         }
 
@@ -105,38 +110,72 @@ namespace ClaudeUsageMonitor
             start.StandardOutputEncoding = Encoding.UTF8;
             start.StandardErrorEncoding = Encoding.UTF8;
             foreach (var name in RemovedVariables) start.EnvironmentVariables.Remove(name);
-            start.EnvironmentVariables["DISABLE_AUTOUPDATER"] = "1";
+            // 数分おきの問い合わせで余計な通信をしない。上で外した DISABLE_NONESSENTIAL_TRAFFIC の意図もこれで保つ
+            foreach (var name in new[] { "DISABLE_AUTOUPDATER", "DISABLE_TELEMETRY", "DISABLE_ERROR_REPORTING" })
+            {
+                start.EnvironmentVariables[name] = "1";
+            }
 
             using var process = Process.Start(start)!;
-            var stdout = process.StandardOutput.ReadToEndAsync();
             var stderr = process.StandardError.ReadToEndAsync();
+            var answer = ReadAnswer(process.StandardOutput);
 
             // StreamWriter 経由だと環境によって先頭に BOM が付くため、バイト列で直接書く
             var request = Encoding.ASCII.GetBytes(UsageRequest);
             try
             {
                 process.StandardInput.BaseStream.Write(request, 0, request.Length);
-                process.StandardInput.Close();
+                process.StandardInput.BaseStream.Flush();
             }
             catch (IOException)
             {
                 // 起動直後に終了した場合。原因は下で stderr から拾う
             }
 
-            if (!Task.WaitAll(new Task[] { stdout, stderr }, Timeout))
+            if (!answer.Wait(Timeout))
             {
                 KillTree(process.Id);
-                return FetchResult.Error(FetchStatus.Unavailable, "Claude Code の応答がありません。自動で再試行します。");
+                return FetchResult.Error(FetchStatus.Unavailable, NoResponse);
             }
-            process.WaitForExit(5000);
 
-            var result = UsageParser.Parse(stdout.Result, RequestId, DateTime.UtcNow);
-            if (result != null) return result;
+            // 標準入力を閉じると Claude Code は自分で終了する
+            try { process.StandardInput.Close(); }
+            catch (IOException) { }
+            if (!process.WaitForExit((int)ExitGrace.TotalMilliseconds)) KillTree(process.Id);
 
-            var reason = stderr.Result.Trim();
+            if (answer.Result != null) return answer.Result;
+
+            var reason = stderr.Wait(1000) ? stderr.Result.Trim() : "";
             if (reason.Length > 200) reason = reason.Substring(0, 200) + "…";
             return FetchResult.Error(FetchStatus.Failed,
                 "使用量を取得できません。Claude Code を最新版に更新してください。" + (reason.Length > 0 ? "\n" + reason : ""));
+        }
+
+        /// <summary>
+        /// 使用量の応答を待つ。応答のないまま出力が終わったら null。
+        /// 裏で動く子プロセスが出力を握ったまま残ることがあるので、出力の終わりではなく応答の行を待つ。
+        /// </summary>
+        private static Task<FetchResult?> ReadAnswer(StreamReader stdout)
+        {
+            var answer = new TaskCompletionSource<FetchResult?>();
+            Task.Run(() =>
+            {
+                try
+                {
+                    // 応答のあとも最後まで読む (パイプが詰まると相手が終了できない)
+                    while (stdout.ReadLine() is string line)
+                    {
+                        var result = UsageParser.ParseLine(line, RequestId, DateTime.UtcNow);
+                        if (result != null) answer.TrySetResult(result);
+                    }
+                    answer.TrySetResult(null);
+                }
+                catch (Exception e)
+                {
+                    answer.TrySetException(e);
+                }
+            });
+            return answer.Task;
         }
 
         /// <summary>Claude Code 公式のログイン画面をコンソールで開き、終わるまで待つ。</summary>

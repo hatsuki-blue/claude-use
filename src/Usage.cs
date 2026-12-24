@@ -25,6 +25,24 @@ namespace ClaudeUsageMonitor
         /// <summary>UTC。</summary>
         public DateTime FetchedAt { get; set; }
 
+        /// <summary>応答に limits (全枠の一覧) が含まれていたか。</summary>
+        public bool HasLimitList { get; set; }
+
+        /// <summary>
+        /// 前回の値の使い回しか。Claude Code は通信に失敗すると、最大 1 時間前の値を断りなく返す。
+        /// そのときだけ limits が抜けるので、値が前回と同じことと合わせて見分ける。
+        /// </summary>
+        public bool IsReplayOf(UsageSnapshot? last) =>
+            !HasLimitList && last is { HasLimitList: true } && Same(FiveHour, last.FiveHour) && Same(SevenDay, last.SevenDay);
+
+        private static bool Same(UsageWindow? a, UsageWindow? b)
+        {
+            if (a == null || b == null) return a == b;
+            // 保存した値は 1 秒未満の桁が落ちているので、時刻は幅を持たせて比べる
+            return a.Percent == b.Percent && a.ResetsAt.HasValue == b.ResetsAt.HasValue
+                   && (a.ResetsAt - b.ResetsAt)?.Duration() is not { TotalSeconds: >= 1 };
+        }
+
         public bool AnyExpired(DateTime utcNow) =>
             FiveHour?.IsExpired(utcNow) == true || SevenDay?.IsExpired(utcNow) == true;
     }
@@ -48,40 +66,41 @@ namespace ClaudeUsageMonitor
 
     public sealed class FetchResult
     {
+        private const string Retrying = "最新の使用量を一時的に取得できません。自動で再試行します。";
+
         public FetchStatus Status { get; private set; }
         public UsageSnapshot? Snapshot { get; private set; }
         public string Message { get; private set; } = "";
 
         public static FetchResult Success(UsageSnapshot s) => new() { Status = FetchStatus.Ok, Snapshot = s };
         public static FetchResult Error(FetchStatus status, string message) => new() { Status = status, Message = message };
+        public static FetchResult Temporary() => Error(FetchStatus.Unavailable, Retrying);
+
+        /// <summary>前回の値の使い回しなら、取得できなかったものとして扱う。</summary>
+        public FetchResult RejectReplay(UsageSnapshot? last) => Snapshot?.IsReplayOf(last) == true ? Temporary() : this;
     }
 
     /// <summary>Claude Code の stream-json 出力から get_usage の応答を取り出す。</summary>
     public static class UsageParser
     {
-        /// <summary>応答の行が見つからなければ null。</summary>
-        public static FetchResult? Parse(string stdout, string requestId, DateTime utcNow)
+        /// <summary>要求への応答ではない行なら null。</summary>
+        public static FetchResult? ParseLine(string line, string requestId, DateTime utcNow)
         {
-            var json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
-            foreach (var line in stdout.Split('\n'))
+            if (!line.Contains("control_response")) return null;
+
+            Dictionary<string, object?>? root;
+            try { root = new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.DeserializeObject(line) as Dictionary<string, object?>; }
+            catch (ArgumentException) { return null; }
+
+            var envelope = Child(root, "response");
+            if (Str(root, "type") != "control_response" || Str(envelope, "request_id") != requestId) return null;
+
+            if (Str(envelope, "subtype") != "success")
             {
-                if (!line.Contains("control_response")) continue;
-
-                Dictionary<string, object?>? root;
-                try { root = json.DeserializeObject(line.Trim()) as Dictionary<string, object?>; }
-                catch (ArgumentException) { continue; }
-
-                var envelope = Child(root, "response");
-                if (Str(root, "type") != "control_response" || Str(envelope, "request_id") != requestId) continue;
-
-                if (Str(envelope, "subtype") != "success")
-                {
-                    return FetchResult.Error(FetchStatus.Failed,
-                        "使用量を取得できません。Claude Code を最新版に更新してください。" + Detail(Str(envelope, "error")));
-                }
-                return ParseUsage(Child(envelope, "response"), utcNow);
+                return FetchResult.Error(FetchStatus.Failed,
+                    "使用量を取得できません。Claude Code を最新版に更新してください。" + Detail(Str(envelope, "error")));
             }
-            return null;
+            return ParseUsage(Child(envelope, "response"), utcNow);
         }
 
         private static FetchResult ParseUsage(Dictionary<string, object?>? usage, DateTime utcNow)
@@ -101,9 +120,10 @@ namespace ClaudeUsageMonitor
                 FiveHour = Window(Child(limits, "five_hour")),
                 SevenDay = Window(Child(limits, "seven_day")),
                 FetchedAt = utcNow,
+                HasLimitList = limits?.ContainsKey("limits") == true,
             };
             return snapshot.FiveHour == null && snapshot.SevenDay == null
-                ? FetchResult.Error(FetchStatus.Unavailable, "使用量を一時的に取得できません。自動で再試行します。")
+                ? FetchResult.Temporary()
                 : FetchResult.Success(snapshot);
         }
 

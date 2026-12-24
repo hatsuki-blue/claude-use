@@ -37,7 +37,8 @@ namespace ClaudeUsageMonitor
             using var signal = new EventWaitHandle(false, EventResetMode.AutoReset, InstanceName, out var isFirst);
             if (!isFirst)
             {
-                // すでに起動中なら、そちらの画面を開いてもらう
+                // すでに起動中なら、そちらの画面を手前に開いてもらう
+                Native.AllowSetForegroundWindow(Native.AnyProcess);
                 signal.Set();
                 return;
             }
@@ -115,7 +116,7 @@ namespace ClaudeUsageMonitor
             _lastAttempt = DateTime.UtcNow;
             Render();
 
-            var result = await ClaudeCli.FetchAsync(_settings.ClaudePath);
+            var result = (await ClaudeCli.FetchAsync(_settings.ClaudePath)).RejectReplay(_usage);
 
             _busy = false;
             _status = result.Status;
@@ -131,6 +132,9 @@ namespace ClaudeUsageMonitor
                 _failures++;
             }
             Render();
+
+            // 一度も取得できていないのに操作が必要なときは、気づけるように案内を開く
+            if (_usage == null && _failures == 1 && _status is FetchStatus.LoginRequired or FetchStatus.ClaudeNotFound) OpenPopup();
         }
 
         public async void Login()

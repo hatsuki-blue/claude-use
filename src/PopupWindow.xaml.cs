@@ -34,11 +34,12 @@ namespace ClaudeUsageMonitor
             _memoSave.Tick += (_, _) => SaveMemo();
 
             Memo.Text = settings.WeeklyMemo;
-            foreach (var m in Intervals) IntervalBox.Items.Add($"{m} 分");
+            foreach (var m in Intervals) IntervalBox.Items.Add(m);
             IntervalBox.SelectedIndex = Math.Max(0, Array.IndexOf(Intervals, settings.IntervalMinutes));
             _ready = true;
 
             SizeChanged += (_, _) => Reposition();
+            DpiChanged += (_, _) => Dispatcher.BeginInvoke(new Action(Reposition));
             Deactivated += (_, _) => { if (!_dialogOpen) HidePopup(); };
         }
 
@@ -61,7 +62,7 @@ namespace ClaudeUsageMonitor
 
         protected override void OnPreviewKeyDown(KeyEventArgs e)
         {
-            if (e.Key == Key.Escape && !IntervalBox.IsDropDownOpen) HidePopup();
+            if (e.Key == Key.Escape) HidePopup();
             base.OnPreviewKeyDown(e);
         }
 
@@ -155,7 +156,12 @@ namespace ClaudeUsageMonitor
             RenderSettings();
         }
 
-        private void OnAutoStart(object sender, RoutedEventArgs e) => AutoStart.Enabled = AutoStartBox.IsChecked == true;
+        private void OnAutoStart(object sender, RoutedEventArgs e)
+        {
+            if (AutoStart.TrySet(AutoStartBox.IsChecked == true)) return;
+            AutoStartBox.IsChecked = AutoStart.Enabled;
+            AutoStartBox.Content = "自動起動を変更できませんでした (Windows に拒否されました)";
+        }
 
         private void OnIntervalChanged(object sender, SelectionChangedEventArgs e)
         {

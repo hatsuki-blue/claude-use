@@ -32,6 +32,7 @@ namespace ClaudeUsageMonitor
         public const int WsExNoActivate = 0x08000000;
         public const uint SwpNoSize = 0x1, SwpNoMove = 0x2, SwpNoZOrder = 0x4, SwpNoActivate = 0x10;
         public const uint EventSystemForeground = 3;
+        public const int AnyProcess = -1;
         private const uint GwHwndPrev = 3;
         private const uint MonitorDefaultToNearest = 2;
 
@@ -58,6 +59,9 @@ namespace ClaudeUsageMonitor
 
         [DllImport("user32.dll")]
         public static extern bool SetForegroundWindow(IntPtr hwnd);
+
+        [DllImport("user32.dll")]
+        public static extern bool AllowSetForegroundWindow(int processId);
 
         [DllImport("user32.dll")]
         public static extern bool IsWindowVisible(IntPtr hwnd);
