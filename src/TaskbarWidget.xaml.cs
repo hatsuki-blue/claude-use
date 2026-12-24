@@ -21,7 +21,6 @@ namespace ClaudeUsageMonitor
         private readonly Native.WinEventProc _onForeground;
         private IntPtr _hook;
         private IntPtr _hwnd;
-        private Native.Rect _placed;
         private bool _enabled;
         private bool? _lightTheme;
 
@@ -132,9 +131,9 @@ namespace ClaudeUsageMonitor
             if (!IsVisible) Show();
 
             var target = Place(bar);
-            if (!target.Equals(_placed))
+            // DPI の変化などで WPF が大きさを変えることがあるため、前回の指定値ではなく実際の位置と比べる
+            if (!Native.GetWindowRect(_hwnd, out var actual) || !target.Equals(actual))
             {
-                _placed = target;
                 Native.SetWindowPos(_hwnd, Native.HwndTopmost, target.Left, target.Top, target.Width, target.Height, Native.SwpNoActivate);
             }
             else if (Native.IsAbove(bar.Handle, _hwnd))
