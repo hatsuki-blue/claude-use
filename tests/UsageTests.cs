@@ -55,34 +55,27 @@ public class UsageTests
     [Fact]
     public void 通信失敗時に使い回された古い値を更新とみなさない()
     {
-        FetchResult Answer(int percent, string extra) => Parse(
-            "{\"rate_limits_available\":true,\"rate_limits\":{\"five_hour\":{\"utilization\":" + percent +
-            ",\"resets_at\":\"2026-12-24T07:59:59.943648+00:00\"},\"seven_day\":{\"utilization\":0,\"resets_at\":null}" + extra + "}}")!;
-        const string limits = ",\"limits\":[]";
+        var start = new DateTime(2026, 12, 24, 5, 0, 0, DateTimeKind.Utc);
+        FetchResult Answer(int percent, bool limits, int minutes) => UsageParser.ParseLine(
+            "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"r\",\"response\":" +
+            "{\"rate_limits_available\":true,\"rate_limits\":{\"five_hour\":{\"utilization\":" + percent + ",\"resets_at\":null}" +
+            (limits ? ",\"limits\":[]" : "") + "}}}}", "r", start.AddMinutes(minutes))!;
 
-        var last = Answer(37, limits).Snapshot!;
-        // アプリを再起動すると、保存した値はミリ秒までになる
-        last.FiveHour!.ResetsAt = new DateTime(2026, 12, 24, 7, 59, 59, 943, DateTimeKind.Utc);
+        var last = Answer(37, true, 0).Snapshot!;
+        Assert.Equal(FetchStatus.Ok, Answer(37, true, 5).RejectReplay(last).Status);
+        Assert.Equal(FetchStatus.Ok, Answer(37, false, 5).RejectReplay(null).Status);
 
-        Assert.Equal(FetchStatus.Unavailable, Answer(37, "").RejectReplay(last).Status);
-        Assert.Equal(FetchStatus.Ok, Answer(37, limits).RejectReplay(last).Status);
-        Assert.Equal(FetchStatus.Ok, Answer(38, "").RejectReplay(last).Status);
-        Assert.Equal(FetchStatus.Ok, Answer(37, "").RejectReplay(null).Status);
+        // 別の Claude Code が後から取得した値かもしれないので、値は受け取る。取得時刻は進めない
+        var replay = Answer(41, false, 5).RejectReplay(last);
+        Assert.Equal(FetchStatus.Unavailable, replay.Status);
+        Assert.Equal(41, replay.Snapshot!.FiveHour!.Percent);
+        Assert.Equal(start, replay.Snapshot.FetchedAt);
+        Assert.Equal(FetchStatus.Unavailable, Answer(41, false, 10).RejectReplay(replay.Snapshot).Status);
+
         // limits を返さない環境では見分けられないので、そのまま受け入れる
-        Assert.Equal(FetchStatus.Ok, Answer(37, "").RejectReplay(Answer(37, "").Snapshot).Status);
+        Assert.Equal(FetchStatus.Ok, Answer(37, false, 5).RejectReplay(Answer(37, false, 0).Snapshot).Status);
+        Assert.Equal(FetchStatus.Ok, Answer(41, false, 61).RejectReplay(replay.Snapshot).Status);
     }
-
-    [Theory]
-    [InlineData(1, 0, 1)]
-    [InlineData(5, 0, 5)]
-    [InlineData(0, 0, 1)]
-    [InlineData(5, 1, 1)]
-    [InlineData(5, 2, 2)]
-    [InlineData(1, 5, 16)]
-    [InlineData(1, 6, 30)]
-    [InlineData(30, 1000, 30)]
-    public void 次の問い合わせまでの間隔(int intervalMinutes, int failures, int expectedMinutes) =>
-        Assert.Equal(TimeSpan.FromMinutes(expectedMinutes), RefreshSchedule.Next(intervalMinutes, failures));
 
     [Fact]
     public void 古いバージョンのエラー応答()

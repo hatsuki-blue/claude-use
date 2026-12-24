@@ -32,10 +32,11 @@ set /p REQUEST=
 type "%~dp0response.json"
 '@)
 
-function Set-Response([int]$percent) {
+# -Refused は、サーバーに断られた Claude Code が手元の値を返すときの応答 (limits が抜ける)
+function Set-Response([int]$percent, [switch]$Refused) {
     $five = [DateTime]::UtcNow.AddHours(2).AddMinutes(5).ToString('o')
     $seven = [DateTime]::UtcNow.AddDays(6).AddHours(3).ToString('o')
-    $limits = '{"five_hour":{"utilization":' + $percent + ',"resets_at":"' + $five + '"},"seven_day":{"utilization":2,"resets_at":"' + $seven + '"},"limits":[]}'
+    $limits = '{"five_hour":{"utilization":' + $percent + ',"resets_at":"' + $five + '"},"seven_day":{"utilization":2,"resets_at":"' + $seven + '"}' + ($Refused ? '' : ',"limits":[]') + '}'
     [IO.File]::WriteAllText("$work\response.json",
         '{"type":"control_response","response":{"subtype":"success","request_id":"usage-1","response":{"rate_limits_available":true,"rate_limits":' + $limits + "}}}`r`n")
 }
@@ -50,6 +51,12 @@ function Wait-Until([scriptblock]$condition, [int]$seconds, [string]$message) {
         if ((Get-Date) -gt $deadline) { throw $message }
         Start-Sleep -Milliseconds 300
     }
+}
+
+# 使用量の問い合わせが指定の回数になり、画面に反映されるまで待つ
+function Wait-Request([int]$count) {
+    Wait-Until { (Get-RequestCount) -ge $count } 20 '使用量を問い合わせていません'
+    Start-Sleep 2
 }
 
 function Save-Screen([string]$name) {
@@ -98,6 +105,29 @@ function Find-Control($window, [string]$name) {
     $found
 }
 
+# 名前を付けた文字の内容。表示されていなければ $null
+function Get-Text($window, [string]$id) {
+    $condition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty, $id)
+    $found = $window.FindFirst([Windows.Automation.TreeScope]::Descendants, $condition)
+    if ($found -and -not $found.Current.IsOffscreen) { $found.Current.Name }
+}
+
+function Invoke-Button($window, [string]$name) {
+    (Find-Control $window $name).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Start-Sleep 1
+}
+
+# 円の中央の点の色。オレンジなら新しい値、灰色ならしばらく取れていない値
+function Assert-Dot([string]$expected) {
+    $r = Get-Rect (Find-Window 'Claude 使用量') 'ウィジェット'
+    $image = [Drawing.Bitmap]::new(1, 1)
+    [Drawing.Graphics]::FromImage($image).CopyFromScreen($r.Left + 17, [int](($r.Top + $r.Bottom) / 2) - 2, 0, 0, $image.Size)
+    $c = $image.GetPixel(0, 0)
+    $actual = if ($c.R -gt 180 -and $c.B -lt 120) { 'オレンジ' } elseif ($c.R -eq $c.B) { '灰色' } else { '不明' }
+    Write-Host "中央の点: $actual ($($c.R), $($c.G), $($c.B))"
+    if ($actual -ne $expected) { throw "中央の点が$($expected)ではありません" }
+}
+
 # もう一度起動すると、新しいプロセスは残らず、動いている方の画面が開く
 function Open-Popup {
     $second = Start-Process $Exe -PassThru
@@ -107,8 +137,7 @@ function Open-Popup {
 }
 
 function Switch-AutoStart($window) {
-    (Find-Control $window '設定').GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-    Start-Sleep 1
+    Invoke-Button $window '設定'
     (Find-Control $window 'Windows の起動時に自動で開始する').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
     Start-Sleep 1
 }
@@ -133,6 +162,7 @@ try {
     $widget = Get-Rect (Find-Window 'Claude 使用量') 'ウィジェット'
     if ($widget.Top -ne $barRect.Top -or $widget.Bottom -ne $barRect.Bottom -or
         $widget.Right -gt $trayRect.Left -or $trayRect.Left - $widget.Right -gt 20) { throw 'ウィジェットの位置が違います' }
+    Assert-Dot 'オレンジ'
 
     Write-Host '== クリックすると、詳細画面が表示の真上に開く'
     $x = ($widget.Left + $widget.Right) / 2
@@ -173,17 +203,50 @@ try {
     Start-Sleep 2
     if ((Get-Saved).LastUsage.FiveHour.Percent -ne 41) { throw '新しい値が反映されていません' }
 
+    Write-Host '== 更新ボタンを押して断られたら、理由を知らせて間隔を延ばす'
+    Set-Response 41 -Refused
+    $window = Open-Popup
+    if (Get-Text $window 'NoticeText') { throw '取れているのに案内が出ています' }
+    Invoke-Button $window '今すぐ更新'
+    Wait-Request 3
+    Save-Screen 'refused'
+    Write-Host "案内: $(Get-Text $window 'NoticeText') / $(Get-Text $window 'PaceText')"
+    if (-not (Get-Text $window 'NoticeText')) { throw '取れなかったことが分かりません' }
+    if ((Get-Text $window 'PaceText') -notmatch '約 2 分') { throw '間隔が延びていません' }
+    Assert-Dot 'オレンジ'
+
     Write-Host '== PC の再起動を想定: 終了したあと、登録されたコマンドで起動する'
     Get-App | Stop-Process -Force
     Wait-Until { -not (Get-App) } 10 '終了しませんでした'
     cmd /c "start `"`" $command"
     Wait-Until { (Get-App) -and [Smoke.Win]::IsWindowVisible((Find-Window 'Claude 使用量')) } 20 '自動起動のコマンドで起動しませんでした'
-    Wait-Until { (Get-RequestCount) -ge 3 } 20 '起動後に使用量を取得していません'
+    Wait-Request 4
     if ((Get-Saved).IntervalMinutes -ne 1) { throw '設定が引き継がれていません' }
     if ((Get-Rect (Find-Window 'Claude 使用量') 'ウィジェット').Left -ne $moved.Left) { throw 'ドラッグした位置が引き継がれていません' }
 
+    Write-Host '== 起動時に断られても、手元の値が新しいうちは騒がない'
+    Assert-Dot 'オレンジ'
+    if (Get-Text (Open-Popup) 'NoticeText') { throw '値が新しいのに案内が出ています' }
+
+    Write-Host '== しばらく取れていなければ、灰色にして知らせる。取れたら元に戻る'
+    Get-App | Stop-Process -Force
+    Wait-Until { -not (Get-App) } 10 '終了しませんでした'
+    $old = [DateTimeOffset]::UtcNow.AddMinutes(-30).ToUnixTimeMilliseconds()
+    [IO.File]::WriteAllText($settings, ((Get-Content $settings -Raw) -replace '(?<="FetchedAt":"\\/Date\()\d+', $old))
+    Start-Process $Exe
+    Wait-Request 5
+    Assert-Dot '灰色'
+    $window = Open-Popup
+    Save-Screen 'late'
+    if (-not (Get-Text $window 'NoticeText')) { throw '取れていないことが分かりません' }
+    Set-Response 43
+    Invoke-Button $window '今すぐ更新'
+    Wait-Request 6
+    Assert-Dot 'オレンジ'
+    if (Get-Text $window 'NoticeText') { throw '取れたのに案内が残っています' }
+
     Write-Host '== 自動起動をオフに戻せる'
-    Switch-AutoStart (Open-Popup)
+    Switch-AutoStart $window
     if (Get-AutoStart) { throw '自動起動の登録が残っています' }
     'OK'
 }
