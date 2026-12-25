@@ -138,6 +138,10 @@ namespace ClaudeUsageMonitor
             }
 
             ApplyTheme();
+            // スタートやクイック設定を開くと、Windows はタスクバーを、ふつうの最前面ウィンドウより上の層に移す。
+            // タスクバーを所有者にしておくと一緒に移るので、下に隠れない。エクスプローラーが再起動したら付け直す
+            var helper = new WindowInteropHelper(this);
+            if (helper.Owner != bar.Handle) helper.Owner = bar.Handle;
             if (!IsVisible) Show();
 
             var target = Place(bar);
@@ -148,7 +152,7 @@ namespace ClaudeUsageMonitor
             }
             else if (Native.IsAbove(bar.Handle, _hwnd))
             {
-                // タスクバーをクリックするとタスクバーが手前に来るので、戻す
+                // 所有者を付け直した直後は、まだタスクバーの下にいることがある
                 Native.SetWindowPos(_hwnd, Native.HwndTopmost, 0, 0, 0, 0,
                     Native.SwpNoMove | Native.SwpNoSize | Native.SwpNoActivate);
             }

@@ -15,6 +15,9 @@ Add-Type -Namespace Smoke -Name Win -MemberDefinition @'
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
 [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out Rect rect);
 [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
+[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint process);
+[DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
 [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
 [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int dx, int dy, uint data, UIntPtr extra);
 '@
@@ -150,6 +153,43 @@ function Assert-Dot([string]$expected) {
     if ($actual -ne $expected) { throw "中央の点が$($expected)ではありません" }
 }
 
+function Send-Keys([byte[]]$keys) {
+    foreach ($key in $keys) { [Smoke.Win]::keybd_event($key, 0, 0, [UIntPtr]::Zero) }
+    [Array]::Reverse($keys)
+    foreach ($key in $keys) { [Smoke.Win]::keybd_event($key, 0, 2, [UIntPtr]::Zero) }
+}
+
+function Get-ForegroundProcess {
+    $id = [uint32]0
+    [void][Smoke.Win]::GetWindowThreadProcessId([Smoke.Win]::GetForegroundWindow(), [ref]$id)
+    (Get-Process -Id $id -ErrorAction SilentlyContinue).ProcessName
+}
+
+# キーで Windows の画面を開き、閉じるまでのあいだ、タスクバーの表示が一瞬も隠れないこと。
+# ウィンドウとしては「表示中」のままタスクバーの下に隠れるので、画面上の色 (円の中央の点) で確かめる
+function Assert-StaysVisible([string]$name, [byte[]]$keys, [string[]]$processes) {
+    $r = Get-Rect (Find-Window 'Claude 使用量') 'ウィジェット'
+    $image = [Drawing.Bitmap]::new(1, 1)
+    $graphics = [Drawing.Graphics]::FromImage($image)
+    $opened = $false
+    $line = ''
+    Send-Keys $keys
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while ($clock.ElapsedMilliseconds -lt 2000) {
+        $graphics.CopyFromScreen($r.Left + 17, [int](($r.Top + $r.Bottom) / 2) - 2, 0, 0, $image.Size)
+        $c = $image.GetPixel(0, 0)
+        $line += if ($c.R -gt 180 -and $c.B -lt 120) { 'o' } else { '-' }
+        if ((Get-ForegroundProcess) -in $processes) { $opened = $true }
+        Start-Sleep -Milliseconds 40
+    }
+    Save-Screen $name
+    Send-Keys 0x1B
+    Start-Sleep 1
+    Write-Host "${name}: $line (o は見えている)"
+    if (-not $opened) { throw "$name が開きませんでした" }
+    if ($line -match '-') { throw "$name を開くと、タスクバーの表示が隠れます" }
+}
+
 # もう一度起動すると、新しいプロセスは残らず、動いている方の画面が開く
 function Open-Popup {
     $second = Start-Process $Exe -PassThru
@@ -189,6 +229,10 @@ try {
     Write-Host '== 円は 7 日間 (2%)、下の線は 5 時間 (37%) の使用率を表す'
     if (Test-Filled '円の右端 (25%)' 26 -2) { throw '円が 7 日間の使用率ではありません' }
     if (-not (Test-Filled '下の線の左寄り (20%)' 26 18)) { throw '下の線が 5 時間の使用率ではありません' }
+
+    Write-Host '== クイック設定やスタートを開いても、隠れない'
+    Assert-StaysVisible 'クイック設定' 0x5B, 0x41 'ShellHost', 'ShellExperienceHost'
+    Assert-StaysVisible 'スタート' 0x5B 'StartMenuExperienceHost', 'SearchHost'
 
     Write-Host '== クリックすると、詳細画面が表示の真上に開く'
     $x = ($widget.Left + $widget.Right) / 2
