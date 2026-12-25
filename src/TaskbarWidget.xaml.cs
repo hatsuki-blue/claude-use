@@ -139,6 +139,8 @@ namespace ClaudeUsageMonitor
 
             ApplyTheme();
             if (!IsVisible) Show();
+            var mode = Environment.GetEnvironmentVariable("DIAG_MODE");
+            if (mode == "owner" && new WindowInteropHelper(this).Owner != bar.Handle) new WindowInteropHelper(this).Owner = bar.Handle;
 
             var target = Place(bar);
             // DPI の変化などで WPF が大きさを変えることがあるため、前回の指定値ではなく実際の位置と比べる

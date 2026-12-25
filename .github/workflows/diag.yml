@@ -8,6 +8,13 @@ jobs:
   diag:
     runs-on: windows-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [none, owner, child]
+    env:
+      DIAG_MODE: ${{ matrix.mode }}
     steps:
       - uses: actions/checkout@v4
-      - run: pwsh tests/diag.ps1 (Resolve-Path download/ClaudeUsageMonitor.exe)
+      - run: dotnet build src -c Release -o dist
+      - run: pwsh tests/diag.ps1 (Resolve-Path dist/ClaudeUsageMonitor.exe)
