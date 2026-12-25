@@ -97,38 +97,37 @@ $W = 0x5B
 $tr = [Smoke.Win+Rect]::new()
 [void][Smoke.Win]::GetWindowRect([Smoke.Win]::FindWindowEx($bar, [IntPtr]::Zero, 'TrayNotifyWnd', [NullString]::Value), [ref]$tr)
 $y = [int](($tr.Top + $tr.Bottom) / 2)
-if ($env:DIAG_MODE -eq 'child') {
-    $w = Widget
-    $r = [Smoke.Win+Rect]::new(); [void][Smoke.Win]::GetWindowRect($w, [ref]$r)
-    $style = [Smoke.Win]::GetWindowLong($w, -16)
-    [void][Smoke.Win]::SetWindowLong($w, -16, ($style -band 0x7FFFFFFF) -bor 0x40000000)
-    Write-Host "SetParent: $([Smoke.Win]::SetParent($w, $bar))"
-    [void][Smoke.Win]::SetWindowPos($w, [IntPtr]::Zero, $r.Left, 0, $r.Right - $r.Left, $r.Bottom - $r.Top, 0x10)
-    Start-Sleep 1
+
+[void](Add-Type -Namespace Smoke -Name Msg -PassThru -MemberDefinition '[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);')
+if ($env:DIAG_MODE -eq 'taskview') {
+    foreach ($n in 1..3) {
+        Key @($W, 0x09)
+        $clock = [Diagnostics.Stopwatch]::StartNew(); $last = ''
+        while ($clock.ElapsedMilliseconds -lt 3500) {
+            $w = Widget; $r = [Smoke.Win+Rect]::new(); [void][Smoke.Win]::GetWindowRect($w, [ref]$r)
+            $p = [Drawing.Bitmap]::new(1, 1); [Drawing.Graphics]::FromImage($p).CopyFromScreen($r.Left + 17, [int](($r.Top + $r.Bottom) / 2) - 2, 0, 0, $p.Size)
+            $c = $p.GetPixel(0, 0)
+            $now = "色=$($c.R),$($c.G),$($c.B) 表示=$([Smoke.Win]::IsWindowVisible($w)) 位置=$($r.Left),$($r.Top) 前面=$(Describe ([Smoke.Win]::GetForegroundWindow())) 表示の状態=$(Describe $w) バー=$(Describe $bar)"
+            if ($now -ne $last) { Write-Host "RESULT $n $($clock.ElapsedMilliseconds)ms $now"; $last = $now }
+            Start-Sleep -Milliseconds 30
+        }
+        Shot "taskview$n"
+        Key @(0x1B); Start-Sleep 1
+    }
 }
-Watch '何もしない'
-$cases = [ordered]@{
-    'ネットワークをクリック' = { Click ($tr.Right - 120) $y }
-    'クイック設定 Win+A' = { Key @($W, 0x41) }
-    'キャスト Win+K' = { Key @($W, 0x4B) }
-    'スタート Win' = { Key @($W) }
-    '検索 Win+S' = { Key @($W, 0x53) }
-    'タスクビュー Win+Tab' = { Key @($W, 0x09) }
-    '時計をクリック' = { Click ($tr.Right - 50) $y }
-    'タスクバーの空きをクリック' = { Click 60 $y }
+else {
+    $before = Widget
+    Write-Host "RESULT 前: $before $(Describe $before)"
+    # エクスプローラーを正常に終了させる (タスクバーのウィンドウは DestroyWindow で壊される)
+    [void][Smoke.Msg]::PostMessage($bar, 0x5B4, [IntPtr]::Zero, [IntPtr]::Zero)
+    foreach ($i in 1..4) { Start-Sleep 1; Write-Host "RESULT ${i}秒後: explorer=$(@(Get-Process explorer -ErrorAction SilentlyContinue).Count) アプリ=$(@(Get-Process ClaudeUsageMonitor -ErrorAction SilentlyContinue).Count) 表示=$(Widget) $(Describe (Widget))" }
+    Start-Process explorer
+    Start-Sleep 6
+    $bar = [Smoke.Win]::FindWindow('Shell_TrayWnd', [NullString]::Value)
+    Write-Host "RESULT 後: $(Widget) $(Describe (Widget)) バー=$(Describe $bar)"
+    Watch '正常終了のあと'
+    Key @($W); Watch 'スタート'; Key @(0x1B)
+    Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = (Get-Date).AddMinutes(-3) } -ErrorAction SilentlyContinue | Where-Object Message -match 'ClaudeUsage' | ForEach-Object { Write-Host "RESULT イベント: $($_.Message)" }
 }
-foreach ($name in $cases.Keys) {
-    & $cases[$name]
-    Watch $name
-    Key @(0x1B); Start-Sleep -Milliseconds 500; Key @(0x1B)
-    Watch "  閉じたあと"
-}
-Write-Host '== エクスプローラーを再起動'
-Get-Process explorer | Stop-Process -Force
-Start-Sleep 8
-if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer; Start-Sleep 6 }
-$bar = [Smoke.Win]::FindWindow('Shell_TrayWnd', [NullString]::Value)
-Write-Host "RESULT アプリ=$([bool](Get-Process ClaudeUsageMonitor -ErrorAction SilentlyContinue)) ウィンドウ=$(Describe (Widget))"
-Watch '再起動のあと'
 Get-Process ClaudeUsageMonitor -ErrorAction SilentlyContinue | Stop-Process -Force
 exit 0

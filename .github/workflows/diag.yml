@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [none, owner, child]
+        mode: [taskview, exit]
     env:
       DIAG_MODE: ${{ matrix.mode }}
     steps:
